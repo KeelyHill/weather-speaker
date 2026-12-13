@@ -1,0 +1,544 @@
+/* ==========================================================================
+   Weather Speaker v2. The whole radio is sized from one unit, --u
+   (1/75 of the radio's width; 10px at full size), so it scales as one object.
+   ========================================================================== */
+
+/* ---- Tokens ------------------------------------------------------------ */
+:root {
+  --amber: rgb(249 199 27);
+  --amber-glow: rgb(249 199 27 / 1);
+  --fault: rgb(250 70 27);
+  --needle: #dd1111;
+  --page-bg: #080808;
+  --text: #999;
+  --text-bright: #ccc;
+  --panel-bg: rgb(0 0 0 / 0.3);
+  --panel-border: #444;
+  --error-bg: #bb5555;
+  --page-pad: clamp(12px, 4vw, 4rem);
+
+  --case-wood: #2d1803;
+  --case-trim: #7c6048;
+  --face-edge: #1e1710;
+  --grain-light: #44301e;
+  --grain-dark: #382613;
+  --grain-line: #664522;
+
+  --metal-texture: repeating-linear-gradient(#222 0, #222 4px, #333 4px, #333 8px);
+  --wood-grain: repeating-linear-gradient(90deg,
+      var(--grain-light) 0 6px, var(--grain-dark) 6px 12px, var(--grain-light) 12px 20px,
+      var(--grain-dark) 20px 30px, var(--grain-line) 30px 31px, var(--grain-light) 31px 34px,
+      var(--grain-dark) 34px 36px, var(--grain-light) 36px 39px, var(--grain-dark) 39px 46px,
+      var(--grain-light) 46px 56px, var(--grain-dark) 56px 60px, var(--grain-line) 60px 62px,
+      var(--grain-dark) 62px 70px, var(--grain-light) 70px 80px, var(--grain-dark) 80px 87px,
+      var(--grain-light) 87px 91px);
+}
+
+/* ---- Page -------------------------------------------------------------- */
+body {
+  margin: 0;
+  padding: var(--page-pad);
+  background: var(--page-bg);
+  font-family: "Kode Mono", monospace;
+  color: var(--text);
+}
+
+.page {
+  container-type: inline-size;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+button, input, textarea, select { font-family: inherit; font-size: inherit; }
+a { color: var(--amber); }
+a:visited { color: lightblue; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.help-link, .help-link:visited { text-decoration: none; color: inherit; }
+
+/* ---- Radio case ------------------------------------------------------- */
+.radio-case {
+  --u: min(10px, calc(100cqi / 75));
+  width: calc(75 * var(--u));
+  margin: calc(5 * var(--u)) auto 0;
+  background: var(--case-wood);
+  border: calc(0.4 * var(--u)) solid var(--case-trim);
+  border-radius: calc(3 * var(--u));
+  box-shadow: 0 0 calc(20 * var(--u)) rgb(255 255 255 / 0.3);
+  font-size: calc(1.6 * var(--u));
+  box-sizing: border-box;
+}
+
+.radio {
+  position: relative;
+  margin: calc(3.5 * var(--u));
+  padding: calc(3 * var(--u));
+  border: calc(0.5 * var(--u)) solid var(--face-edge);
+  border-radius: calc(3 * var(--u));
+  box-shadow: inset 0 0 3px var(--face-edge);
+  background: var(--wood-grain);
+}
+
+.radio-platform {
+  height: calc(min(10px, 100cqi / 75) * 15);
+  background: #111;
+  border-radius: 1em;
+}
+
+/* ---- Antenna ----------------------------------------------------------- */
+@keyframes wobble {
+  0%, 100% { transform: rotate(-5.8deg); }
+  50% { transform: rotate(-4.2deg); }
+}
+
+.antenna {
+  position: absolute;
+  z-index: -1;
+  top: calc(-3.5 * var(--u));
+  left: 0;
+  width: calc(70 * var(--u));
+  height: calc(0.8 * var(--u));
+  transform-origin: left center;
+  background: linear-gradient(to top, #999 50%, #fff);
+  animation: wobble 10s ease-in-out infinite;
+}
+
+.antenna::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-55%) translateX(50%);
+  width: calc(0.5 * var(--u));
+  height: calc(1.2 * var(--u));
+  border-radius: 20%;
+  box-shadow: -2px 0 4px #555;
+  background: #aaa;
+}
+
+/* ---- Rows -------------------------------------------------------------- */
+.radio-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: calc(1.5 * var(--u));
+  padding: calc(1.9 * var(--u)) 0;
+}
+
+.radio-top { align-items: center; }
+
+.dial {
+  display: flex;
+  align-items: center;
+  gap: calc(1 * var(--u));
+}
+
+.label-plate {
+  color: var(--text-bright);
+  background: #222;
+  padding: calc(0.5 * var(--u));
+  border-radius: calc(0.5 * var(--u));
+}
+
+/* ---- Dial screen ------------------------------------------------------- */
+@keyframes glint {
+  from { transform: translateX(-200%) rotate(25deg); }
+  to { transform: translateX(200%) rotate(25deg); }
+}
+
+.radio-screen {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 0.1em;
+  font-family: "Doto", "Kode Mono", monospace;
+  font-size: calc(2.56 * var(--u));
+  font-weight: bold;
+  color: var(--amber);
+  border: 2px solid #222;
+  border-radius: calc(1.6 * var(--u));
+  background: linear-gradient(to bottom, rgb(255 255 255 / 0.2) 0%, transparent 30%), #000;
+  box-shadow: inset 0 0 calc(1.2 * var(--u)) rgb(249 199 27 / 0.3);
+}
+
+.radio-screen:hover::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 50%;
+  height: 50%;
+  pointer-events: none;
+  background: linear-gradient(120deg, transparent 0%, rgb(255 255 255 / 0.15) 50%, transparent 100%);
+  animation: glint 0.7s linear forwards;
+}
+
+.screen-text {
+  display: flex;
+  align-items: center;
+  margin: calc(0.7 * var(--u));
+}
+
+.grid-coords { font-size: 0.8em; display: inline-flex; align-items: center; }
+
+.screen-input {
+  font-weight: inherit;
+  color: inherit;
+  background: none;
+  padding: calc(0.4 * var(--u)) calc(0.6 * var(--u));
+  border: 2px solid #555;
+  border-radius: calc(0.8 * var(--u));
+  box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.3), 0 2px 4px rgb(0 0 0 / 0.5);
+  transition: border-color 0.3s ease, background-color 0.3s ease;
+}
+
+.screen-input:hover { border-color: #777; background-color: rgb(255 255 255 / 0.05); }
+.screen-input:focus { outline: none; border-color: var(--amber); }
+.screen-input::placeholder { color: #666; }
+/* Office takes 3 letters; grid x/y take up to 3 digits each. */
+.office-input { width: 3.4ch; text-transform: uppercase; }
+.grid-input { width: 3ch; }
+
+@keyframes needle-dance {
+  0% { left: 0%; }
+  20% { left: 20%; }
+  40% { left: 80%; }
+  60% { left: 33%; }
+  80% { left: 50%; }
+  100% { left: 0%; }
+}
+
+.needle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  left: var(--progress, 0%);
+  background: var(--needle);
+  transition: left 0.6s ease-in-out;
+  pointer-events: none;
+}
+
+.needle[data-mode="dance"] { animation: needle-dance 6s ease-in-out infinite; }
+
+/* ---- Bulbs: one class, state in data-state ---------------------------- */
+@keyframes flicker {
+  0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% { opacity: 1; }
+  20%, 24%, 55% { opacity: 0.8; }
+}
+
+@keyframes blink {
+  0%, 100% { background-color: var(--amber); }
+  50% { background-color: #333; }
+}
+
+.bulb {
+  --size: calc(3 * var(--u));
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  box-sizing: border-box;
+  background: #333;
+  border-radius: 50% 50% 45% 45%;
+  border: calc(0.4 * var(--u)) solid #222;
+  box-shadow: inset 0 0 calc(1 * var(--u)) #000;
+  transition: background 0.3s, box-shadow 0.3s;
+}
+
+.bulb[data-state="busy"] { background: var(--amber); animation: blink 0.4s infinite; }
+
+.bulb[data-state="on"] {
+  background: var(--amber);
+  box-shadow: 0 0 calc(2 * var(--u)) var(--amber-glow), 0 0 calc(6 * var(--u)) var(--amber-glow), inset 0 0 5px #222;
+  animation: flicker 10s infinite ease-in-out;
+}
+
+.bulb[data-state="fault"] {
+  background: var(--fault);
+  box-shadow: 0 0 calc(2 * var(--u)) var(--fault), 0 0 calc(6 * var(--u)) var(--fault), inset 0 0 5px #222;
+  animation: flicker 10s infinite ease-in-out;
+}
+
+/* ---- Voice selector --------------------------------------------------- */
+.voice-selector {
+  --count: 4;
+  --pos: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: calc(42 * var(--u));
+  height: calc(4.2 * var(--u));
+  margin: 0 0 calc(5 * var(--u));
+  padding: calc(0.4 * var(--u));
+  background: #222;
+  border: 2px solid #444;
+  border-radius: calc(3 * var(--u));
+  box-shadow: inset 0 2px 8px rgb(0 0 0 / 0.8);
+}
+
+.voice-selector-slider {
+  position: absolute;
+  z-index: 1;
+  top: calc(0.4 * var(--u));
+  left: calc(0.4 * var(--u));
+  width: calc((100% - 0.8 * var(--u)) / var(--count));
+  height: calc(100% - 0.8 * var(--u));
+  background: linear-gradient(145deg, #ddd, #aaa);
+  border-radius: calc(2.6 * var(--u));
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.4), inset 0 1px 2px rgb(255 255 255 / 0.2);
+  transform: translateX(calc(var(--pos) * 100%));
+  transition: transform 0.3s ease;
+}
+
+.voice-option {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100%;
+  cursor: pointer;
+}
+
+.voice-option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.voice-option:has(input:focus-visible) { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: calc(2.6 * var(--u)); }
+.voice-selector:disabled .voice-option { cursor: not-allowed; }
+
+.voice-label {
+  color: var(--text);
+  text-align: center;
+  font-size: 0.8em;
+  font-weight: bold;
+  line-height: 1.1;
+  text-shadow: 1px 1px 2px #000;
+  transition: color 0.3s ease;
+  pointer-events: none;
+}
+
+.voice-option input:checked + .voice-label { color: #222; text-shadow: none; }
+
+.voice-option .bulb {
+  --size: calc(2.4 * var(--u));
+  position: absolute;
+  bottom: calc(-5 * var(--u));
+}
+
+/* ---- Keys -------------------------------------------------------------- */
+.keys { display: flex; gap: calc(1.6 * var(--u)); }
+
+.key {
+  --travel: calc(1.2 * var(--u));
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(6.5 * var(--u));
+  height: calc(6.5 * var(--u));
+  padding: calc(0.8 * var(--u));
+  color: var(--text-bright);
+  background: var(--metal-texture);
+  border: 2px solid var(--text-bright);
+  border-radius: calc(0.8 * var(--u));
+  box-shadow: 0 var(--travel) 0 black, 0 0 calc(2 * var(--u)) rgb(10 10 10 / 0.5);
+  cursor: pointer;
+  transition: background 0.2s, transform 0.05s;
+}
+
+.key svg { width: 100%; height: 100%; }
+.key:hover { transform: translateY(calc(0.2 * var(--u))); box-shadow: 0 calc(1 * var(--u)) 0 black; }
+.key:active { transform: translateY(calc(0.5 * var(--u))); box-shadow: 0 calc(0.7 * var(--u)) 0 black; }
+.key[aria-pressed="true"] {
+  transform: translateY(calc(0.5 * var(--u)));
+  box-shadow: 0 calc(0.7 * var(--u)) 0 black, 0 calc(0.7 * var(--u)) calc(2.5 * var(--u)) var(--amber);
+}
+
+/* ---- Speaker and lettering -------------------------------------------- */
+.radio-middle { display: flex; justify-content: center; align-items: center; gap: calc(2 * var(--u)); }
+
+.logo-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-family: Monoton, sans-serif;
+  font-size: calc(5.12 * var(--u));
+  color: var(--text-bright);
+  text-shadow: 0 4px 1px black;
+}
+
+.logo-text-spaced { gap: calc(4.5 * var(--u)); }
+
+.radio-speaker {
+  --cone: 1;
+  width: calc(40 * var(--u));
+  height: calc(40 * var(--u));
+  margin: calc(2 * var(--u)) auto 0;
+  border: calc(0.8 * var(--u)) solid #111;
+  border-radius: 50%;
+  background:
+    radial-gradient(#222 10%, transparent 16%) 0 0 / 20px 20px,
+    radial-gradient(#222 10%, transparent 16%) 10px 10px / 20px 20px,
+    radial-gradient(#222 10%, transparent 16%) 0 0 / 8px 8px,
+    #111;
+  box-shadow: inset 9px 9px 15px rgb(255 255 255 / 0.1), inset -9px -9px 15px rgb(0 0 0 / 0.5);
+  transform: scale(var(--cone));
+  transition: transform 0.1s ease-in-out;
+}
+
+/* ---- Phones: stacked controls, keys stay >= 44px ---------------------- */
+@media (max-width: 600px) {
+  .radio-case { --u: min(10px, calc(100cqi / 50)); width: 100%; font-size: calc(2 * var(--u)); }
+  .radio { margin: calc(1.5 * var(--u)); padding: calc(2 * var(--u)); }
+  .radio-line { gap: calc(1 * var(--u)); }
+  .radio-controls { flex-direction: column; align-items: center; }
+  .voice-selector { width: 100%; }
+  .dial { flex-direction: column; align-items: start; gap: calc(0.5 * var(--u)); }
+  .radio-speaker { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
+  .logo-text { font-size: calc(4 * var(--u)); }
+  .logo-text-spaced { gap: calc(3 * var(--u)); }
+  .antenna { width: calc(44 * var(--u)); }
+  .radio-platform { height: 60px; }
+}
+
+/* ---- Error box (failures only) ---------------------------------------- */
+.error-message-box {
+  margin-top: 1rem;
+  padding: 1em;
+  border-radius: 1em;
+  background: var(--error-bg);
+  color: #fff;
+}
+
+.error-message-box[hidden] { display: none; }
+
+/* ---- Settings area ----------------------------------------------------- */
+.settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 20px;
+}
+
+.settings-wide { grid-column: 1 / -1; }
+
+.settings-section {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.settings-section h2 {
+  margin: 0 0 15px;
+  padding-bottom: 8px;
+  color: var(--text-bright);
+  text-shadow: 1px 1px 2px #000;
+  border-bottom: 1px solid #555;
+}
+
+.field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin: 0.6em 0; }
+
+.field input, .field select {
+  flex: 1 1 12em;
+  min-width: 0;
+  color: inherit;
+  background: none;
+  padding: 8px 12px;
+  border: 2px solid #555;
+  border-radius: 8px;
+  box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.3), 0 2px 4px rgb(0 0 0 / 0.5);
+}
+
+.field select option { background: #222; }
+.field input:focus, .field select:focus { outline: none; border-color: var(--amber); }
+
+.panel-button {
+  padding: 8px 16px;
+  color: var(--text-bright);
+  background: var(--metal-texture);
+  border: 2px solid var(--text-bright);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.panel-button:disabled { opacity: 0.5; cursor: default; }
+
+.panel-progress {
+  appearance: none;
+  width: 100%;
+  height: 12px;
+  margin-top: 0.8em;
+  border: 2px solid #555;
+  border-radius: 6px;
+  background: #111;
+  overflow: hidden;
+}
+
+.panel-progress::-webkit-progress-bar { background: #111; }
+.panel-progress::-webkit-progress-value { background: var(--amber); }
+.panel-progress::-moz-progress-bar { background: var(--amber); }
+.panel-progress[hidden] { display: none; }
+
+.panel-status { min-height: 1.2em; margin: 0.6em 0 0; }
+.panel-status[hidden] { display: none; }
+
+
+.section-toggles {
+  border: 1px solid #333;
+  border-radius: 8px;
+  columns: 14rem auto;
+  column-gap: 1.5rem;
+}
+
+.section-toggles label { display: block; padding: 0.15em 0; break-inside: avoid; }
+.section-toggles .special-toggle { font-style: italic; }
+
+.setting-toggle { display: flex; align-items: center; gap: 0.5em; }
+
+/* ---- Debug view -------------------------------------------------------- */
+.text-section { display: flex; gap: 0.6rem; max-height: 250px; }
+.text-arrow { align-self: center; font-size: 40px; }
+
+.preformat {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  padding: 1em;
+  border-radius: 4px;
+  font-family: monospace;
+  font-size: 1em;
+  background: #222;
+}
+
+.tts-debug .preformat { max-height: 300px; }
+
+@media (max-width: 600px) {
+  .text-section { flex-direction: column; max-height: none; }
+  .preformat { max-height: 250px; }
+  .text-arrow { transform: rotate(90deg); }
+}
+
+/* ---- Cursors (last, so they win over component rules) --------------- */
+/* Anything with hover text says "help"; */
+[title] { cursor: help }
+/* any hyperlink says "alias". */
+a[href], a[href] * { cursor: alias; }

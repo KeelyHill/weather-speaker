@@ -1,446 +1,150 @@
 <!doctype html>
 <html lang="en">
-    <head>
-        <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>Weather Speaker</title>
-        <link rel="stylesheet" href="weather-speaker.css" />
-    </head>
-    <body>
-        <div class="radio-case">
-            <div class="radio">
-                <div class="antenna"></div>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Weather Speaker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Doto:wght@400;700&family=Kode+Mono&family=Monoton&display=swap" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="page">
+      <div class="radio-case">
+        <div class="radio">
+          <div class="antenna" aria-hidden="true"></div>
 
-                <div class="radio-line">
-                    <div>
-                        <div class="media-buttons">
-                            <button
-                                class="media-btn media-btn-square"
-                                id="get-location-button"
-                                title="Get Location (optional, see map by clicking 'Office')"
-                            >
-                                <svg
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    xmlns="http://www.w3.org/2000/svg"
-                                >
-                                    <!-- Outer ring -->
-                                    <circle
-                                        cx="12"
-                                        cy="12"
-                                        r="6"
-                                        stroke="currentColor"
-                                        stroke-width="2"
-                                    />
-                                    <!-- Cardinal ticks -->
-                                    <line
-                                        x1="12"
-                                        y1="2"
-                                        x2="12"
-                                        y2="4"
-                                        stroke="currentColor"
-                                        stroke-width="2"
-                                        stroke-linecap="round"
-                                    />
-                                    <line
-                                        x1="12"
-                                        y1="20"
-                                        x2="12"
-                                        y2="22"
-                                        stroke="currentColor"
-                                        stroke-width="2"
-                                        stroke-linecap="round"
-                                    />
-                                    <line
-                                        x1="2"
-                                        y1="12"
-                                        x2="4"
-                                        y2="12"
-                                        stroke="currentColor"
-                                        stroke-width="2"
-                                        stroke-linecap="round"
-                                    />
-                                    <line
-                                        x1="20"
-                                        y1="12"
-                                        x2="22"
-                                        y2="12"
-                                        stroke="currentColor"
-                                        stroke-width="2"
-                                        stroke-linecap="round"
-                                    />
-                                </svg>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="office-screen-container">
-                        <a
-                            class="label-text help-link"
-                            style="margin: 0"
-                            href="https://upload.wikimedia.org/wikipedia/commons/0/05/NWS_Weather_Forecast_Offices.svg"
-                            target="_blank"
-                            >Office:</a
-                        >
-                        <div class="radio-screen">
-                            <div class="needle" id="needle"></div>
+          <div class="radio-line radio-top">
+            <button type="button" class="key" id="locate-key" aria-label="Find my office from my location"
+              title="Find my office from my location (optional; see the map by clicking 'Office')">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="12" cy="12" r="6" stroke="currentColor" stroke-width="2" />
+                <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <line x1="12" y1="2" x2="12" y2="4" />
+                  <line x1="12" y1="20" x2="12" y2="22" />
+                  <line x1="2" y1="12" x2="4" y2="12" />
+                  <line x1="20" y1="12" x2="22" y2="12" />
+                </g>
+              </svg>
+            </button>
 
-                            <div class="radio-screen-inner-text">
-                                <label for="office-code"> </label>
-                                <!--NOTE: MATHEMATICAL LEFT FLATTENED PARENTHESIS (U+27EE, Ps): ⟮ -->
-                                <input
-                                    type="text"
-                                    id="office-code"
-                                    placeholder="MTR"
-                                    style="width: 3.2rem"
-                                /><span style="font-size: 0.8em">
-                                    <span>⟮</span
-                                    ><input
-                                        type="text"
-                                        id="office-grid-x"
-                                        placeholder="x"
-                                        style="width: 2.1rem"
-                                        title="(Optional) Grid X"
-                                    /><span>,</span
-                                    ><input
-                                        type="text"
-                                        id="office-grid-y"
-                                        placeholder="y"
-                                        style="width: 2.1rem"
-                                        title="(Optional) Grid Y"
-                                    /><span>⟯</span>
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                    <div
-                        id="tune-in-bulb"
-                        class="bulb"
-                        style="margin: auto 0"
-                        title="Forcast text status"
-                    ></div>
+            <div class="dial">
+              <a class="label-plate help-link" href="https://upload.wikimedia.org/wikipedia/commons/0/05/NWS_Weather_Forecast_Offices.svg"
+                target="_blank" rel="noopener" title="Map of National Weather Service offices">Office:</a>
+              <div class="radio-screen">
+                <div class="needle" id="needle"></div>
+                <div class="screen-text">
+                  <input type="text" id="office" class="screen-input office-input" maxlength="3" placeholder="xxx"
+                    autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Office code (three letters)" />
+                  <span class="grid-coords">
+                    <span aria-hidden="true">⟮</span><input type="text" id="grid-x" class="screen-input grid-input" maxlength="3"
+                      inputmode="numeric" placeholder="x" autocomplete="off" aria-label="Grid X (optional)" title="(Optional) Grid X" /><span
+                      aria-hidden="true">,</span><input type="text" id="grid-y" class="screen-input grid-input" maxlength="3"
+                      inputmode="numeric" placeholder="y" autocomplete="off" aria-label="Grid Y (optional)" title="(Optional) Grid Y" /><span
+                      aria-hidden="true">⟯</span>
+                  </span>
                 </div>
-
-                <div class="radio-line">
-                    <div class="voice-selector">
-                        <div class="voice-selector-slider"></div>
-                        <label class="voice-option">
-                            <input
-                                type="radio"
-                                id="voice-web-browser"
-                                name="voice-type"
-                                value="browser"
-                                checked
-                            />
-                            <span class="voice-label">Classic<br />Voice</span>
-                        </label>
-                        <label class="voice-option">
-                            <input
-                                type="radio"
-                                id="voice-elevenlabs"
-                                name="voice-type"
-                                value="elevenlabs"
-                            />
-                            <span class="voice-label"
-                                >ElevenLabs<br />Voice</span
-                            >
-                            <div
-                                id="eleven-labs-status-bulb"
-                                class="bulb"
-                                title="Connection to ElevenLabs"
-                            ></div>
-                        </label>
-                        <label class="voice-option">
-                            <input
-                                type="radio"
-                                id="voice-openai"
-                                name="voice-type"
-                                value="openai"
-                            />
-                            <span class="voice-label">OpenAI<br />Voice</span>
-                            <div
-                                id="openai-status-bulb"
-                                class="bulb"
-                                title="Connection to OpenAI"
-                            ></div>
-                        </label>
-                        <label class="voice-option">
-                            <input
-                                type="radio"
-                                id="voice-resemble"
-                                name="voice-type"
-                                value="resemble"
-                            />
-                            <span class="voice-label">Resemble<br />Voice</span>
-                            <div
-                                id="resemble-status-bulb"
-                                class="bulb"
-                                title="Connection to Resemble.ai"
-                            ></div>
-                        </label>
-                    </div>
-
-                    <div class="media-buttons">
-                        <button
-                            class="media-btn media-btn-square"
-                            id="play-button"
-                        >
-                            <!-- ▶ -->
-                            <svg
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                xmlns="http://www.w3.org/2000/svg"
-                            >
-                                <path
-                                    d="M8 5V19L19 12L8 5Z"
-                                    fill="currentColor"
-                                />
-                            </svg>
-                        </button>
-
-                        <button
-                            class="media-btn media-btn-square"
-                            id="pause-button"
-                        >
-                            <svg
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                xmlns="http://www.w3.org/2000/svg"
-                            >
-                                <path
-                                    d="M6 4H10V20H6V4ZM14 4H18V20H14V4Z"
-                                    fill="currentColor"
-                                />
-                            </svg>
-                        </button>
-                        <button
-                            class="media-btn media-btn-square"
-                            id="stop-button"
-                        >
-                            <svg
-                                viewBox="0 0 100 100"
-                                xmlns="http://www.w3.org/2000/svg"
-                                fill="currentColor"
-                            >
-                                <rect x="20" y="20" width="60" height="60" />
-                            </svg>
-                        </button>
-                    </div>
-
-                    <!-- <div class="tuning-dial">
-                    <div class="dial-label">Tuning</div>
-                    <div class="dial-knob" id="tuningKnob"></div>
-                    </div> -->
-                </div>
-
-                <div class="radio-middle">
-                    <!-- Extra div here to have a vertical stack next to speaker -->
-
-                    <div class="logo-text">
-                        <div>N</div>
-                        <div>O</div>
-                        <div>A</div>
-                        <div>A</div>
-                    </div>
-
-                    <div id="radio-speaker" class="radio-speaker"></div>
-
-                    <div class="logo-text" style="gap: 2.8rem">
-                        <div>N</div>
-                        <div>W</div>
-                        <div>S</div>
-                    </div>
-                </div>
+              </div>
             </div>
+
+            <div class="bulb" id="tune-bulb" data-state="off" role="img" aria-label="Forecast: not loaded" title="Forecast: not loaded"></div>
+          </div>
+
+          <div class="radio-line radio-controls">
+            <fieldset class="voice-selector" id="voice-selector">
+              <legend class="visually-hidden">Voice</legend>
+              <div class="voice-selector-slider" aria-hidden="true"></div>
+            </fieldset>
+
+            <div class="keys">
+              <button type="button" class="key" id="play-key" aria-pressed="false" aria-label="Play">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5V19L19 12L8 5Z" fill="currentColor" /></svg>
+              </button>
+              <button type="button" class="key" id="pause-key" aria-pressed="false" aria-label="Pause">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4H10V20H6V4ZM14 4H18V20H14V4Z" fill="currentColor" /></svg>
+              </button>
+              <button type="button" class="key" id="stop-key" aria-label="Stop">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" fill="currentColor" /></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="radio-middle">
+            <div class="logo-text" aria-hidden="true"><span>N</span><span>O</span><span>A</span><span>A</span></div>
+            <div class="radio-speaker" id="speaker" aria-hidden="true"></div>
+            <div class="logo-text logo-text-spaced" aria-hidden="true"><span>N</span><span>W</span><span>S</span></div>
+          </div>
         </div>
+      </div>
 
-        <div class="radio-platform"></div>
+      <div class="radio-platform" aria-hidden="true"></div>
 
-        <div
-            class="error-message-box"
-            id="error-message-box"
-            style="display: none"
-        >
-            Placeholder Error Message
-        </div>
+      <div class="error-message-box" id="error-box" role="alert" hidden></div>
 
-        <hr />
+      <hr />
 
-        <div class="container">
-            <section>
-                <div class="settings-section">
-                    <h2>ElevenLabs Text to Speech</h2>
-                    <div>
-                        <label for="elevenlabs-api-key"
-                            ><a
-                                href="https://elevenlabs.io/app/settings/api-keys"
-                                class="help-link"
-                                target="_blank"
-                                >API Key:</a
-                            ></label
-                        >
-                        <input
-                            type="password"
-                            id="elevenlabs-api-key"
-                            placeholder="Enter your ElevenLabs API key"
-                            oninput="saveElevenLabsApiKeyToStorage()"
-                        />
-                    </div>
-                    <div>
-                        <label for="elevenlabs-voice"
-                            ><a
-                                href="https://elevenlabs.io/app/voice-lab"
-                                class="help-link"
-                                target="_blank"
-                                >Voice ID:</a
-                            ></label
-                        >
-                        <input
-                            type="text"
-                            id="elevenlabs-voice"
-                            placeholder="Enter voice ID (e.g., 21m00Tcm4TlvDq8ikWAM)"
-                            value="od84OdVweqzO3t6kKlWT"
-                            oninput="saveVoiceIdToStorage()"
-                        />
-                        <div id="elevenlabs-usage">xx%</div>
-                    </div>
-                </div>
-            </section>
+      <div class="settings" id="settings">
+        <!-- Voice panels are generated from js/voices.js -->
+        <section class="settings-section" aria-labelledby="settings-heading">
+          <h2 id="settings-heading">Settings</h2>
+          <label class="setting-toggle">
+            <input type="checkbox" id="loading-static" />
+            Loading static
+          </label>
+        </section>
 
-            <section>
-                <div class="settings-section">
-                    <h2>OpenAI Text to Speech</h2>
-                    <div>
-                        <label for="openai-api-key"
-                            ><a
-                                href="https://platform.openai.com/settings/organization/api-keys"
-                                class="help-link"
-                                target="_blank"
-                                >API Key:</a
-                            ></label
-                        >
-                        <input
-                            type="password"
-                            id="openai-api-key"
-                            placeholder="Enter your OpenAI API key"
-                            oninput="saveOpenAIApiKeyToStorage()"
-                        />
-                    </div>
-                </div>
-            </section>
-            <section>
-                <div class="settings-section">
-                    <h2>Resemble Text to Speech</h2>
-                    <div>
-                        <label for="resemble-api-key"
-                            ><a
-                                href="https://app.resemble.ai/account/api"
-                                class="help-link"
-                                target="_blank"
-                                >API Token:</a
-                            ></label
-                        >
-                        <input
-                            type="password"
-                            id="resemble-api-key"
-                            placeholder="Enter your Resemble.ai API Token"
-                            oninput="saveResembleApiKeyToStorage()"
-                        />
-                    </div>
-                    <div>
-                        <label for="resemble-voice-uuid">Voice UUID:</label>
-                        <input
-                            type="text"
-                            id="resemble-voice-uuid"
-                            value="f4da4639"
-                            placeholder="Enter your Voice UUID"
-                            oninput="saveResembleVoiceUUIDToStorage()"
-                        />
-                    </div>
-                </div>
-            </section>
+        <section class="settings-section settings-wide" aria-labelledby="text-heading">
+          <h2 id="text-heading">Text Processing</h2>
+          <p class="panel-status" id="forecast-status" aria-live="polite">No forecast loaded.</p>
+          <fieldset class="section-toggles" id="section-toggles">
+            <legend>Read these sections aloud:</legend>
+            <!-- Generated from SECTIONS in js/rules.data.js -->
+          </fieldset>
 
-            <hr />
+          <h3>Raw / Processed Text</h3>
+          <div class="text-section">
+            <pre class="preformat" id="raw-text" aria-label="Raw forecast text"></pre>
+            <div class="text-arrow" aria-hidden="true">→</div>
+            <pre class="preformat" id="processed-text" aria-label="Processed dialog"></pre>
+          </div>
+          <p>Processed: <span id="processed-count">0</span> characters.</p>
 
-            <h2>Text Processing</h2>
+          <!-- Debug: the exact pieces sent to the voice. Hide with #tts-debug { display: none } -->
+          <div id="tts-debug" class="tts-debug">
+            <h3>Text sent to the voice</h3>
+            <p id="tts-chunks-summary">0 chunks</p>
+            <pre class="preformat" id="tts-chunks" aria-label="Text chunks sent to the voice"></pre>
+          </div>
+        </section>
+      </div>
 
-            <div style="margin-bottom: 20px">
-                <h3>Ignore Sections:</h3>
-                <div
-                    style="
-                        display: flex;
-                        flex-wrap: wrap;
-                        gap: 15px;
-                        margin: 10px 0;
-                    "
-                >
-                    <label style="display: flex; align-items: center; gap: 5px">
-                        <input type="checkbox" id="ignore-short-term" />
-                        <span>SHORT TERM</span>
-                    </label>
-                    <label style="display: flex; align-items: center; gap: 5px">
-                        <input type="checkbox" id="ignore-long-term" />
-                        <span>LONG TERM</span>
-                    </label>
-                    <label style="display: flex; align-items: center; gap: 5px">
-                        <input type="checkbox" id="ignore-marine" />
-                        <span>MARINE</span>
-                    </label>
-                    <label style="display: flex; align-items: center; gap: 5px">
-                        <input type="checkbox" id="ignore-aviation" checked />
-                        <span>AVIATION</span>
-                    </label>
-                    <label style="display: flex; align-items: center; gap: 5px">
-                        <input type="checkbox" id="ignore-watches" checked />
-                        <span>WATCHES/WARNINGS/ADVISORIES</span>
-                    </label>
-                    <label style="display: flex; align-items: center; gap: 5px">
-                        <input
-                            type="checkbox"
-                            id="ignore-preliminary-point"
-                            checked
-                        />
-                        <span>PRELIMINARY POINT</span>
-                    </label>
-                </div>
-            </div>
+      <hr />
 
-            <h3>Raw/Processed Text:</h3>
+      <footer>
+        <p>
+          "Weather Speaker", by <a href="https://keelyhill.com">Keely Hill</a>
+          <br /><br />
+          Weather data sourced from the National Weather Service
+          (<a href="https://api.weather.gov" target="_blank" rel="noopener">api.weather.gov</a>).
+          <br />
+          This is a toy application and not affiliated with the NWS or NOAA.
+          <br />
+          API keys are stored in your browser's local storage.
+          <br />
+          Voice audio is generated, not pre-recorded.
+        </p>
+      </footer>
+    </main>
 
-            <div class="text-section">
-                <div class="preformat" id="raw-forecast-content"></div>
-                <div style="font-size: 40px; align-items: center">→</div>
-                <div class="preformat" id="clean-forecast-content"></div>
-            </div>
-            <div>
-                Cleaned:
-                <span id="clean-forecast-content-line-numbers"></span>
-                characters.
-            </div>
+    <template id="voice-option-template">
+      <label class="voice-option">
+        <input type="radio" name="voice" />
+        <span class="voice-label"></span>
+        <span class="bulb" data-state="off" role="img"></span>
+      </label>
+    </template>
 
-            <hr />
-
-            <footer>
-                <p>
-                    "Weather Speaker", by
-                    <a href="https://keelyhill.com">Keely Hill</a>
-                    <br />
-                    <br />
-                    Weather data sourced from the National Weather Service (<a
-                        href="https://api.weather.gov"
-                        target="_blank"
-                        >api.weather.gov</a
-                    >).
-                    <br />
-                    This is an toy application and not affiliated with the NWS
-                    or NOAA.
-                    <br />
-                    API keys are stored in cookies.
-                    <br />
-                    Voice audio is generated, not pre-recorded.
-                </p>
-            </footer>
-        </div>
-
-        <script src="weather-speaker.js" defer></script>
-    </body>
+    <script type="module" src="js/main.js"></script>
+  </body>
 </html>
