@@ -273,9 +273,9 @@ function bulletsToSentences(text) {
     .join("\n");
 }
 
-/** 3. "1224 PM EST", "2:32 PM" -> "twelve twenty-four P.M." (the time zone is dropped). */
+/** 3. "1224 PM EST", "2:32 PM", "10 PM PT" -> "twelve twenty-four PM" (the time zone is dropped). */
 function speakTimes(text) {
-  return text.replace(/(?<![\d:.])(\d{1,2}:\d{2}|\d{1,4}) ?(AM|PM)\b(?: [A-Z][A-Za-z]{1,3}T\b)?/g, (match, time, meridiem) => {
+  return text.replace(/(?<![\d:.])(\d{1,2}:\d{2}|\d{1,4}) ?(AM|PM)\b(?: [A-Z][A-Za-z]{0,3}T\b)?/g, (match, time, meridiem) => {
     const digits = time.replace(":", "");
     const clock = parseClock(digits, meridiem);
     return clock ? spokenTime(clock.hours, clock.minutes) : match;
@@ -337,7 +337,7 @@ function tidyWhitespace(text) {
   return text
     .split("\n")
     .map((line) => line.replace(/[ \t]+/g, " ").replace(/ ([,.;:!?])/g, "$1").replace(/,(?=[,.])/g, "")
-      .replace(/(?<!\.)\.\.(?!\.)/g, ".") // "six P.M.."
+      .replace(/(?<!\.)\.\.(?!\.)/g, ".") // doubled period from an expansion that ends in one
       .replace(/^([-*•])(?=\S)/, "$1 ").trim())
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -373,7 +373,7 @@ export function greeting(now) {
   if (h >= 4 && h <= 11) hello = "Good morning!";
   else if (h >= 12 && h <= 17) hello = "Good afternoon!";
   else if (h >= 18) hello = "Good evening!";
-  return `${hello} It is ${spokenTime(h, now.getMinutes())}, ${spokenDate(now)}.`;
+  return `${hello} It's ${spokenTime(h, now.getMinutes())}, ${spokenDate(now)}.`;
 }
 
 /** "Denver/Boulder CO" -> "Denver and Boulder, Colorado". States expand only here. */
@@ -461,4 +461,13 @@ export function chunkText(text, maxChars, level = 0) {
  */
 export function chunkDialog(segments, maxChars) {
   return segments.flatMap((segment) => chunkText(segment.text, maxChars).map((text) => ({ segment, text })));
+}
+
+/**
+ * Voices read straight through line breaks ("...forecast.\nRGass\nShort term:"),
+ * so a line that doesn't already end in punctuation gets a period before its break.
+ * Applied to the text sent to the voice only; chunks and the debug view keep the original.
+ */
+export function pauseAtLineBreaks(text) {
+  return text.replace(/(?<=[^\s.!?:;,])[ \t]*\n/g, ".\n");
 }

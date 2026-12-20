@@ -214,6 +214,9 @@ export const REGEX_RULES = [
   // Zulu times: only standalone tokens that are certainly times (2.10)
   [/(?<![A-Za-z0-9])((?:[01]?\d|2[0-4])(?:[0-5]\d)?)\s?-\s?((?:[01]?\d|2[0-4])(?:[0-5]\d)?)[Zz](?![A-Za-z0-9])/g, "$1 to $2 Zulu", "04-08Z"],
   [/(?<![A-Za-z0-9])((?:[01]?\d|2[0-4])(?:[0-5]\d)?)[Zz](?![A-Za-z0-9])/g, "$1 Zulu", "18Z, 1800Z"],
+  [/\b(?:00|0000) Zulu\b/g, "quad zero zulu", "00Z, 0000Z (said this way on purpose)"],
+  [/\b(?:00|0000)(?= to \d{1,4} Zulu\b)/g, "quad zero", "00-06Z: start of a range"],
+  [/(?<=\d to )(?:00|0000) Zulu\b/g, "quad zero zulu", "18-00Z: end of a range"],
   // Symbols
   [/\+\/-/g, "plus or minus", "+/-"],
   [/(\d)\s*%/g, "$1 percent", "%"],
@@ -240,7 +243,7 @@ export const REGEX_RULES = [
   [/(?<![A-Za-z0-9])(-?\d+)\s?(?:F|deg|degs)(?![A-Za-z0-9])/g, "$1 degrees", "50F, 10 deg"],
   [/(\d)(kts?|mph|ft|km|hrs?)\b/gi, "$1 $2", "10kts -> 10 kts (then SHORTHAND)"],
   [/(\d)\s?mb\b/g, "$1 millibar", "500mb"],
-  [/\bJ\/kg\b/g, "Jules per kilogram", "J/kg"],
+  [/\bJ\/kg\b/g, "joules per kilogram", "J/kg"],
   [/(\d)\s?hPa\b/gi, "$1 hectopascal", "500 hPa"],
   [/(\d)\s?kft\b/gi, "$1 thousand feet", "5kft"],
   [/\bP(\d+)SM\b/g, "more than $1 statute miles", "P6SM"],

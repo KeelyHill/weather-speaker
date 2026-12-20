@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Weather Speaker</title>
+    <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Doto:wght@400;700&family=Kode+Mono&family=Monoton&display=swap" crossorigin />
@@ -86,23 +89,31 @@
 
       <div class="settings" id="settings">
         <!-- Voice panels are generated from js/voices.js -->
-        <section class="settings-section" aria-labelledby="settings-heading">
+        <section class="settings-section settings-wide" aria-labelledby="settings-heading">
           <h2 id="settings-heading">Settings</h2>
-          <label class="setting-toggle">
-            <input type="checkbox" id="loading-static" />
-            Loading static
-          </label>
-        </section>
-
-        <section class="settings-section settings-wide" aria-labelledby="text-heading">
-          <h2 id="text-heading">Text Processing</h2>
-          <p class="panel-status" id="forecast-status" aria-live="polite">No forecast loaded.</p>
-          <fieldset class="section-toggles" id="section-toggles">
+          <fieldset class="settings-box section-toggles" id="section-toggles">
             <legend>Read these sections aloud:</legend>
             <!-- Generated from SECTIONS in js/rules.data.js -->
           </fieldset>
 
-          <h3>Raw / Processed Text</h3>
+          <fieldset class="settings-box">
+            <legend>Other Settings</legend>
+            <label>
+              <input type="checkbox" id="loading-static" />
+              Play static noise while the voice is generating
+            </label>
+            <p>
+              <button type="button" class="panel-button" id="reset-settings">Reset all settings to default</button>
+            </p>
+            <p>
+              <button type="button" class="panel-button" id="share-crashlog">Share diagnostic log</button>
+            </p>
+          </fieldset>
+        </section>
+
+        <section class="settings-section settings-wide" aria-labelledby="text-heading">
+          <h2 id="text-heading">Raw / Processed Text</h2>
+          <p class="panel-status" id="forecast-status" aria-live="polite">No forecast loaded.</p>
           <div class="text-section">
             <pre class="preformat" id="raw-text" aria-label="Raw forecast text"></pre>
             <div class="text-arrow" aria-hidden="true">→</div>

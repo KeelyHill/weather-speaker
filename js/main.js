@@ -1,14 +1,16 @@
 // Entry point. Wires up the DOM, holds app state, and maps state to the
 // indicators (section 7). Knows no voice service by name.
 
+import "./crashlog.js"; // first, so it records everything after it
 import * as audio from "./audio.js";
-import { PROVIDERS } from "./voices.js";
+import { PROVIDERS, onModelUnloaded } from "./voices.js";
 import { createPlayer, cachedClip } from "./player.js";
+import * as nowPlaying from "./nowplaying.js";
 import { fetchLatestAfd, fetchGridForecast, fetchPoint } from "./nws.js";
 import { parseAfd, buildDialog, chunkDialog, defaultIgnore } from "./dialog.js";
 import { SECTIONS } from "./rules.data.js";
 import {
-  loadSettings, saveSettings, readLocationParams, writeLocationParams,
+  loadSettings, saveSettings, resetSettings, readLocationParams, writeLocationParams,
   audioCacheKey, cacheGet, cachePut, pruneCache,
 } from "./storage.js";
 
@@ -30,6 +32,8 @@ const els = {
   forecastStatus: $("forecast-status"),
   sectionToggles: $("section-toggles"),
   loadingStatic: $("loading-static"),
+  resetSettings: $("reset-settings"),
+  shareCrashlog: $("share-crashlog"),
   rawText: $("raw-text"),
   processedText: $("processed-text"),
   processedCount: $("processed-count"),
@@ -39,10 +43,11 @@ const els = {
 
 const CACHE = { key: audioCacheKey, get: cacheGet, put: cachePut };
 const STATIC_AFTER_VOICE_MS = 1000; // static fades once the voice has played ~1 s
+const DEFAULT_VOICE = "piper"; // slider position until the user picks one
 
 const settings = loadSettings();
 settings.ignore = { ...defaultIgnore(), ...settings.ignore };
-if (!PROVIDERS.some((p) => p.id === settings.voice)) settings.voice = PROVIDERS[0].id;
+if (!PROVIDERS.some((p) => p.id === settings.voice)) settings.voice = DEFAULT_VOICE;
 
 const app = {
   raw: "",
@@ -55,11 +60,12 @@ const app = {
   generation: new Map(), // provider id -> { done, total } chunks generated for the current play
   checkToken: new Map(), // provider id -> latest check number
   bulbs: new Map(), // provider id -> bulb element
-  panels: new Map(), // provider id -> { status, button, progress, generation, log, selects }
+  panels: new Map(), // provider id -> { status, button, progress, generation, generationLabel, selects }
   staticSound: null,
   staticTimer: 0,
   coneFrame: 0,
   lastState: "idle",
+  pausedBySystem: false, // the system (not the pause key) paused playback; see onStateChange below
 };
 
 // ------------------------------------------------------------ indicators
@@ -182,8 +188,7 @@ function prepareProvider(p) {
   const onProgress = ({ fraction, text }) => {
     if (panel && fraction != null) panel.progress.value = fraction;
     setPanelStatus(p, text);
-    bulb.title = `${name}: ${text}`;
-    bulb.setAttribute("aria-label", bulb.title);
+    setBulb(bulb, bulb.dataset.state, `${name}: ${text}`);
   };
   const promise = p.prepare(providerSettings(p), { onProgress }).then(
     (result) => {
@@ -197,6 +202,10 @@ function prepareProvider(p) {
       }
     },
     (err) => {
+      if (err.unloaded) { // another voice's model took its place: not a failure
+        forgetPrepared(p);
+        throw err;
+      }
       app.prepared.delete(p.id);
       setBulb(bulb, "fault", `${name}: failed: ${err.message}`);
       setPanelStatus(p, `Failed: ${err.message}`);
@@ -211,16 +220,33 @@ function prepareProvider(p) {
   return promise;
 }
 
+/** Forgets a provider's prepare() and re-arms its panel button. */
+function forgetPrepared(p) {
+  app.prepared.delete(p.id);
+  const panel = app.panels.get(p.id);
+  if (panel) {
+    panel.button.textContent = p.prepareLabel ?? "Prepare";
+    panel.button.disabled = false;
+    panel.progress.hidden = true;
+  }
+}
+
+// Only one local model stays in memory (see voices.js). When one is unloaded to make room for
+// another, show it as not loaded; it loads again from the cache the next time it's used.
+onModelUnloaded((id) => {
+  const p = PROVIDERS.find((v) => v.id === id);
+  if (!p) return;
+  forgetPrepared(p);
+  checkProvider(p);
+});
+
 /**
  * A select setting changed (e.g. which model to use), so whatever prepare() did may no longer
  * apply. Forget it, re-arm the button, and prepare again now if this voice is on the dial.
  */
 function reprepareProvider(p) {
   if (!p.prepare) return;
-  app.prepared.delete(p.id);
-  const panel = app.panels.get(p.id);
-  panel.button.textContent = p.prepareLabel ?? "Prepare";
-  panel.button.disabled = false;
+  forgetPrepared(p);
   const playing = els.voiceSelector.disabled; // set while tuning, playing, or paused
   if (p.id === settings.voice && !playing) prepareProvider(p).catch(() => {});
 }
@@ -279,13 +305,36 @@ function currentDialog() {
   return buildDialog({ afd: app.afd, grid: app.grid, now: new Date(), ignore: settings.ignore });
 }
 
+/**
+ * Hands the diagnostic log (js/crashlog.js) to the share sheet as a .txt file, so a user can send it
+ * by Mail, Messages, AirDrop or save it to Files. Falls back to sharing plain text, then to a
+ * download where the Web Share API is missing (desktop Firefox, or plain http).
+ */
+async function shareCrashLog() {
+  const text = globalThis.crashLogText?.() ?? "No diagnostic log: this browser blocks localStorage.\n";
+  const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
+  const file = new File([text], `weather-speaker-diagnostic-log-${stamp}.txt`, { type: "text/plain" });
+  const title = "Weather Speaker diagnostic log";
+  try {
+    if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file], title });
+    if (navigator.share) return await navigator.share({ title, text });
+  } catch (err) {
+    if (err.name === "AbortError") return; // the user closed the share sheet
+    console.warn("Could not share the diagnostic log, downloading it instead", err);
+  }
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: file.name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
 /** Re-processes the text already loaded (no re-fetch) and updates the debug view. */
 function renderText() {
   els.rawText.textContent = app.raw;
-  const processed = app.afd ? currentDialog().map((s) => s.text).join("\n\n") : "";
+  const dialog = app.afd ? currentDialog() : [];
+  const processed = dialog.map((s) => s.text).join("\n\n");
   els.processedText.textContent = processed;
   els.processedCount.textContent = processed.length.toLocaleString();
-  renderChunks(app.afd ? chunkDialog(currentDialog(), currentProvider().maxChars) : []);
+  renderChunks(chunkDialog(dialog, currentProvider().maxChars));
 }
 
 /** Debug view: the exact text pieces sent to the current voice. */
@@ -433,16 +482,18 @@ function renderTransport(snap) {
   if (state === "playing" && snap.analysable) startCone();
   else stopCone();
 
-  if (state === "paused") setKeys({ play: true, pause: true });
+  if (state === "paused") setKeys({ play: false, pause: true }); // pause pops play up; play (resume) pops pause up
   else if (state === "playing" || state === "tuning") setKeys({ play: true, pause: false });
   else setKeys({ play: false, pause: false });
 
   els.voiceSelector.disabled = state === "tuning" || state === "playing" || state === "paused";
   if (state === "error" && snap.error) showError(snap.error);
+  nowPlaying.setPlaybackState(state);
 }
 
 function onPlay() {
   audio.unlock(); // 6.3: first thing in the handler, before any await
+  app.pausedBySystem = false;
   const provider = currentProvider();
   provider.unlock?.();
   const { state } = player.snapshot();
@@ -451,6 +502,8 @@ function onPlay() {
   clearError();
   app.fetchController?.abort();
   setKeys({ play: true });
+  const { office } = readLocation();
+  if (office) nowPlaying.setNowPlaying({ office, voice: providerName(provider) });
   const values = providerSettings(provider);
   return player.play(async (signal) => {
     await loadForecast(signal);
@@ -472,6 +525,7 @@ function onPlay() {
 
 function onPause() {
   audio.unlock();
+  app.pausedBySystem = false;
   const { state } = player.snapshot();
   if (state === "playing") player.pause();
   else if (state === "paused") player.resume();
@@ -479,27 +533,36 @@ function onPause() {
 
 function onStop() {
   audio.unlock();
+  app.pausedBySystem = false;
   setKeys({ play: false, pause: false }, { press: true });
   app.fetchController?.abort();
   player.stop();
 }
 
-// iOS can suspend the context (phone call, app switch): show paused; next tap resumes.
+// iOS can suspend the context (phone call, lock screen pause): show paused. When the system
+// resumes it (lock screen play, call ended), carry on; a pause from the radio's key stays paused.
 audio.onStateChange((state) => {
   const snap = player.snapshot();
-  if (state !== "running" && snap.state === "playing" && snap.analysable) player.pause();
+  if (state !== "running" && snap.state === "playing" && snap.analysable) {
+    app.pausedBySystem = true;
+    player.pause();
+  } else if (state === "running" && app.pausedBySystem && snap.state === "paused") {
+    app.pausedBySystem = false;
+    player.resume();
+  }
 });
 
 // ------------------------------------------------------------- building
 
 function selectVoice(id, { userAction = false } = {}) {
   const index = PROVIDERS.findIndex((p) => p.id === id);
+  const fromIndex = PROVIDERS.findIndex((p) => p.id === settings.voice);
   settings.voice = id;
   els.voiceSelector.style.setProperty("--pos", String(index));
   els.voiceSelector.querySelector(`input[value="${id}"]`).checked = true;
   if (userAction) {
     saveSettings(settings);
-    audio.playClick();
+    audio.playSlide({ distance: fromIndex < 0 ? 1 : Math.abs(index - fromIndex) });
   }
   renderText(); // chunk sizes depend on the voice
   const p = PROVIDERS[index];
@@ -528,7 +591,7 @@ function buildVoiceSelector() {
   }
 }
 
-function settingInput(p, setting, value) {
+function settingInput(setting, value) {
   if (setting.type === "select") {
     const select = document.createElement("select");
     select.append(new Option(value, value, true, true)); // filled in by prepare()
@@ -543,48 +606,64 @@ function settingInput(p, setting, value) {
   return input;
 }
 
+/** A link that opens in a new tab. */
+function externalLink(href, text, className) {
+  const link = Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener", textContent: text });
+  if (className) link.className = className;
+  return link;
+}
+
+/** The panel's one-line blurb, with its aboutLink text turned into a link. */
+function aboutParagraph(p) {
+  const about = Object.assign(document.createElement("p"), { className: "panel-about" });
+  const { text, href } = p.aboutLink;
+  const [start, ...rest] = p.about.split(text);
+  about.append(start, externalLink(href, text), rest.join(text));
+  return about;
+}
+
+/** One labeled setting. Edits are saved as typed; a select re-prepares, other inputs re-check on change. */
+function settingField(p, setting, value) {
+  const field = document.createElement("div");
+  field.className = "field";
+  const id = `${p.id}-${setting.key}`;
+  const label = document.createElement("label");
+  label.htmlFor = id;
+  const labelText = `${setting.label}:`;
+  if (setting.helpUrl) label.append(externalLink(setting.helpUrl, labelText, "help-link"));
+  else label.textContent = labelText;
+  const input = settingInput(setting, value);
+  input.id = id;
+  const isSelect = setting.type === "select";
+  input.addEventListener(isSelect ? "change" : "input", () => {
+    settings.providers[p.id] = { ...settings.providers[p.id], [setting.key]: input.value.trim() };
+    saveSettings(settings);
+    if (isSelect) reprepareProvider(p);
+  });
+  if (!isSelect) input.addEventListener("change", () => checkProvider(p));
+  field.append(label, input);
+  return { field, input };
+}
+
 function buildVoicePanels() {
   const before = els.settings.firstElementChild;
   for (const p of PROVIDERS) {
-    if (!p.settings.length && !p.prepare) continue; // Classic: its bulb title is its only status
     const section = document.createElement("section");
     section.className = "settings-section";
     const heading = document.createElement("h2");
     heading.textContent = `${p.label[0]} Text to Speech`;
     const form = document.createElement("form"); // keeps password managers happy
     form.addEventListener("submit", (e) => e.preventDefault());
-    section.append(heading, form);
+    section.append(heading, aboutParagraph(p), form);
     const selects = new Map();
     const values = providerSettings(p);
     for (const setting of p.settings) {
-      const field = document.createElement("div");
-      field.className = "field";
-      const id = `${p.id}-${setting.key}`;
-      const label = document.createElement("label");
-      label.htmlFor = id;
-      if (setting.helpUrl) {
-        const link = Object.assign(document.createElement("a"), {
-          href: setting.helpUrl, target: "_blank", rel: "noopener", className: "help-link",
-          textContent: `${setting.label}:`,
-        });
-        label.append(link);
-      } else {
-        label.textContent = `${setting.label}:`;
-      }
-      const input = settingInput(p, setting, values[setting.key]);
-      input.id = id;
+      const { field, input } = settingField(p, setting, values[setting.key]);
       if (setting.type === "select") selects.set(setting.key, input);
-      input.addEventListener(setting.type === "select" ? "change" : "input", () => {
-        settings.providers[p.id] = { ...settings.providers[p.id], [setting.key]: input.value.trim() };
-        saveSettings(settings);
-        if (setting.type === "select") reprepareProvider(p);
-      });
-      if (setting.type !== "select") input.addEventListener("change", () => checkProvider(p));
-      field.append(label, input);
       form.append(field);
     }
     const panel = { status: document.createElement("p"), button: null, progress: null,
-      generation: null, generationLabel: null, log: null, selects };
+      generation: null, generationLabel: null, selects };
     if (p.prepare) {
       panel.button = Object.assign(document.createElement("button"), {
         type: "button", className: "panel-button", textContent: p.prepareLabel ?? "Prepare",
@@ -594,9 +673,7 @@ function buildVoicePanels() {
       panel.generationLabel = Object.assign(document.createElement("p"), { className: "panel-status", hidden: true });
       panel.generation = Object.assign(document.createElement("progress"),
         { className: "panel-progress", max: 1, value: 0, hidden: true });
-
       section.append(panel.button, panel.progress, panel.generationLabel, panel.generation);
-
     }
     panel.status.className = "panel-status";
     panel.status.setAttribute("aria-live", "polite");
@@ -636,6 +713,11 @@ function init() {
     saveSettings(settings);
     if (!settings.loadingStatic) stopStatic();
   });
+  els.resetSettings.addEventListener("click", () => {
+    resetSettings();
+    window.location.reload(); // loadSettings() and the voice panels fill in the defaults again
+  });
+  els.shareCrashlog.addEventListener("click", shareCrashLog);
   for (const p of PROVIDERS) if (p.id !== settings.voice) checkProvider(p);
   selectVoice(settings.voice);
 
@@ -643,6 +725,11 @@ function init() {
   els.playKey.addEventListener("click", onPlay);
   els.pauseKey.addEventListener("click", onPause);
   els.stopKey.addEventListener("click", onStop);
+  // Lock screen play/pause press the radio's keys. Their pause only pauses (onPause toggles).
+  nowPlaying.setSystemControls({
+    play: () => { if (player.snapshot().state !== "playing") onPlay(); },
+    pause: () => { if (player.snapshot().state === "playing") onPause(); },
+  });
   for (const input of [els.office, els.gridX, els.gridY]) input.addEventListener("change", onLocationChange);
   for (const input of [els.gridX, els.gridY]) {
     input.addEventListener("input", () => { input.value = input.value.replace(/\D/g, ""); });

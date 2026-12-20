@@ -89,7 +89,7 @@ a:visited { color: lightblue; }
 }
 
 .radio-platform {
-  height: calc(min(10px, 100cqi / 75) * 15);
+  height: calc(min(10px, 100cqi / 75) * 15); /* 15 --u (--u is only set inside .radio-case) */
   background: #111;
   border-radius: 1em;
 }
@@ -277,7 +277,7 @@ a:visited { color: lightblue; }
   align-items: center;
   box-sizing: border-box;
   width: calc(42 * var(--u));
-  height: calc(4.2 * var(--u));
+  height: calc(4.63 * var(--u));
   margin: 0 0 calc(5 * var(--u));
   padding: calc(0.4 * var(--u));
   background: #222;
@@ -414,7 +414,7 @@ a:visited { color: lightblue; }
   .radio-speaker { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
   .logo-text { font-size: calc(4 * var(--u)); }
   .logo-text-spaced { gap: calc(3 * var(--u)); }
-  .antenna { width: calc(44 * var(--u)); }
+  .antenna { top: calc(-2 * var(--u)); width: calc(44 * var(--u)); } /* tucked into the case top */
   .radio-platform { height: 60px; }
 }
 
@@ -452,6 +452,9 @@ a:visited { color: lightblue; }
   text-shadow: 1px 1px 2px #000;
   border-bottom: 1px solid #555;
 }
+
+.panel-about { margin: 0 0 0.6em; font-style: italic; white-space: pre-line; }
+.panel-about a, .panel-about a:visited { color: inherit; }
 
 .field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin: 0.6em 0; }
 
@@ -499,18 +502,19 @@ a:visited { color: lightblue; }
 .panel-status { min-height: 1.2em; margin: 0.6em 0 0; }
 .panel-status[hidden] { display: none; }
 
-
-.section-toggles {
+/* A bordered group with its title on the border (the fieldset legend). */
+.settings-box {
   border: 1px solid #333;
   border-radius: 8px;
-  columns: 14rem auto;
-  column-gap: 1.5rem;
 }
 
-.section-toggles label { display: block; padding: 0.15em 0; break-inside: avoid; }
-.section-toggles .special-toggle { font-style: italic; }
+.settings-box + .settings-box { margin-top: 1em; }
 
-.setting-toggle { display: flex; align-items: center; gap: 0.5em; }
+.settings-box label { display: block; padding: 0.15em 0; break-inside: avoid; }
+.settings-box p { margin: 0.5em 0 0.15em; }
+
+.section-toggles { columns: 14rem auto; column-gap: 1.5rem; }
+.section-toggles .special-toggle { font-style: italic; }
 
 /* ---- Debug view -------------------------------------------------------- */
 .text-section { display: flex; gap: 0.6rem; max-height: 250px; }

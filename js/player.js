@@ -1,6 +1,8 @@
 // The one playback abstraction: Clips, a queue of clip promises, and the
 // transport state. Same code path for every voice (section 6).
 
+import { pauseAtLineBreaks } from "./dialog.js";
+
 /**
  * One playable piece. Every voice produces Clips; nothing else.
  * @typedef {Object} Clip
@@ -136,7 +138,7 @@ export async function cachedClip({ provider, settings, chunk, signal, audio, cac
       }
     }
   }
-  const clip = await provider.createClip(chunk.text, settings, { signal, audio });
+  const clip = await provider.createClip(pauseAtLineBreaks(chunk.text), settings, { signal, audio });
   if (key && clip.blob) cache.put(key, clip.blob);
   return clip;
 }
@@ -200,8 +202,8 @@ export function createPlayer({ onChange }) {
     try {
       const { chunks, clipFor } = await job(signal);
       if (!chunks.length) throw new Error("There's nothing to read.");
-      log(`${chunks.length} chunks, ${chunks.reduce((n, c) => n + c.text.length, 0)} characters`);
       const total = chunks.reduce((n, c) => n + c.text.length, 0);
+      log(`${chunks.length} chunks, ${total} characters`);
       const pending = [];
       const request = (i) => {
         if (i >= chunks.length || pending[i]) return;
@@ -221,6 +223,7 @@ export function createPlayer({ onChange }) {
         update({ state: "playing", waiting: false, analysable: clip.analysable });
         await playClip(clip, (p) => update({ progress: (done + p * length) / total }), signal);
         if (signal.aborted) return;
+        pending[i] = null; // played: let its audio be freed
         done += length;
       }
       current = null;

@@ -19,6 +19,8 @@ import { createAudioClip, createSpeechClip } from "./player.js";
  * @typedef {Object} VoiceProvider
  * @property {string} id
  * @property {[string, string]} label                 two lines on the slider
+ * @property {string} about                          one-line blurb on its settings panel: how it works
+ * @property {{text: string, href: string}} aboutLink   the part of `about` that links to the product's page
  * @property {ProviderSetting[]} settings
  * @property {number} maxChars                        chunk size (5.2)
  * @property {boolean} [instant]                      check/synthesis never blink the bulb
@@ -72,6 +74,8 @@ function pickSpeechVoice(voices) {
 const classic = {
   id: "classic",
   label: ["Classic", "Voice"],
+  about: "Built into browser.\nInstant and free, but robotic.",
+  aboutLink: { text: "Built into browser", href: "https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API" },
   settings: [],
   maxChars: 200, // Chrome stops a single utterance after ~15 s
   instant: true,
@@ -110,13 +114,35 @@ function audioStats(samples) {
   return { peak, nonFinite };
 }
 
+// Only one model worker is kept alive at a time. Each one runs onnxruntime-web, whose threaded
+// WASM build reserves a large block of shared memory up front; on iPhone Safari a second runtime
+// (e.g. Kokoro while Piper's worker is still alive) fails with "RangeError: Out of memory". So
+// starting one worker ends the other, and its provider loads again (from the cache) when needed.
+// Crash log from iPhone (iOS 18.7, 2026-12-20), Piper loaded first, then Kokoro failed every retry:
+//   [piper]  (worker) runtime loaded (threads: 4); it starts with the first voice
+//   [piper]  (worker) en_US-norman-medium ready in 2570 ms (threads: 4)
+//   [kokoro] (worker) WebGPU not available; using wasm + q4
+//   [kokoro] (worker) from_pretrained failed on wasm + q4: Error: no available backend found.
+//            ERR: [wasm] RangeError: Out of memory
+let residentModel = null;
+let unloadHandler = null;
+
+/** Called with a provider id when its model worker is ended to free memory for another one. */
+export function onModelUnloaded(handler) {
+  unloadHandler = handler;
+}
+
 /**
  * A module worker that runs a model off the main thread. Requests carry an id and the reply with
  * the same id settles the promise; "progress" and "log" messages are handled here.
- * @param {string} name   shown in console logs and error messages
+ * @param {string} name   shown in console logs
  * @param {string} file   worker script, relative to this module
+ * @param {object} [options]
+ * @param {string} [options.errorName]  shown in error messages (defaults to name)
+ * @param {string} [options.providerId]  passed to the onModelUnloaded handler
+ * @param {() => void} [options.onUnload]  resets the provider's state when the worker is ended
  */
-function createModelWorker(name, file) {
+function createModelWorker(name, file, { errorName = name, providerId = name, onUnload } = {}) {
   const state = { worker: null, nextId: 1, pending: new Map(), onProgress: null, loggedStep: -1 };
   const log = (...args) => console.log(`[${name} ${new Date().toLocaleTimeString([], { hour12: false })}]`, ...args);
 
@@ -144,19 +170,20 @@ function createModelWorker(name, file) {
       state.pending.delete(data.id);
       if (data.type === "error") {
         log("worker error:", data.message, data.stack ?? "");
-        waiter.reject(new Error(`${name}: ${data.message}`));
+        waiter.reject(new Error(`${errorName}: ${data.message}`));
       } else waiter.resolve(data);
     });
     worker.addEventListener("error", (e) => {
       log("worker crashed:", e.message, e.filename, e.lineno, e.error?.stack ?? "");
-      const err = new Error(`${name} worker failed: ${e.message || "could not start"}`);
+      const err = new Error(`${errorName} worker failed: ${e.message || "could not start"}`);
       state.pending.forEach((w) => w.reject(err));
       state.pending.clear();
     });
     return worker;
   }
 
-  return {
+  const model = {
+    errorName,
     log,
     setProgressHandler(handler) {
       state.onProgress = handler;
@@ -165,20 +192,65 @@ function createModelWorker(name, file) {
       const id = state.nextId++;
       return new Promise((resolve, reject) => {
         state.pending.set(id, { resolve, reject });
-        state.worker ??= start();
+        if (!state.worker) {
+          if (residentModel && residentModel !== model) residentModel.unload(errorName);
+          state.worker = start();
+          residentModel = model;
+        }
         state.worker.postMessage({ ...message, id });
       });
     },
+    /** Ends the worker and frees its memory; the next ask() starts a fresh one. */
+    unload(forName) {
+      if (!state.worker) return;
+      log(`unloading to free memory for ${forName}`);
+      state.worker.terminate();
+      state.worker = null;
+      state.loggedStep = -1;
+      if (residentModel === model) residentModel = null;
+      const err = Object.assign(new Error(`${errorName} was unloaded to free memory for ${forName}`), { unloaded: true });
+      state.pending.forEach((w) => w.reject(err));
+      state.pending.clear();
+      onUnload?.();
+      unloadHandler?.(providerId);
+    },
   };
+  return model;
+}
+
+/**
+ * Asks a model worker for one chunk's samples, logs timing and level, and rejects output that is
+ * empty, silent, or broken (NaN).
+ * @param {string} where  added to the error message, e.g. " on wasm/q4" (or "")
+ */
+async function generateSamples(model, text, voice, where = "") {
+  const started = performance.now();
+  model.log(`generate (${text.length} chars, voice ${voice}):`, text);
+  const { samples, samplingRate } = await model.ask({ type: "generate", text, voice });
+  const { peak, nonFinite } = audioStats(samples);
+  model.log(`  done in ${Math.round(performance.now() - started)} ms: ${samples.length} samples, `
+    + `${(samples.length / samplingRate).toFixed(1)} s at ${samplingRate} Hz, peak ${peak.toFixed(3)}, `
+    + `${nonFinite} bad samples`);
+  if (nonFinite > 0 || peak === 0 || samples.length === 0) {
+    throw new Error(`${model.errorName} produced ${samples.length === 0 ? "no" : nonFinite ? "broken (NaN)" : "silent"} audio${where}. `
+      + "See the browser console for details.");
+  }
+  return { samples, samplingRate };
 }
 
 // ------------------------------------------------------------------ Piper
 
 // The worker keeps one voice model in memory. `loaded` is the voice it holds now; `loading` is a
 // load in flight. The voice list comes from the worker, like Kokoro's.
-const piperState = { model: createModelWorker("piper", "./piper-worker.js"), loaded: null, loading: null, options: null };
+const piperState = {
+  model: createModelWorker("piper", "./piper-worker.js", {
+    errorName: "Piper",
+    onUnload: () => Object.assign(piperState, { loaded: null, loading: null }),
+  }),
+  loaded: null, loading: null, options: null,
+};
 
-const PIPER_PAUSE_DEFAULT_S = 0.2; // what native Piper puts between sentences
+const PIPER_PAUSE_DEFAULT_S = 0.1; // shorter than native Piper's 0.2 s between sentences
 const PIPER_PAUSE_MAX_S = 5;
 
 /** Blank or unreadable input falls back to the default; anything else is clamped to 0..max. */
@@ -198,13 +270,17 @@ function withTrailingSilence(samples, samplingRate, seconds) {
 const piper = {
   id: "piper",
   label: ["Piper", "Voice"],
+  about: "Runs locally after a one-time download (~100–150 MB).\nFree and offline, medium quality.",
+  aboutLink: { text: "Runs locally", href: "https://github.com/OHF-Voice/piper1-gpl" },
   settings: [
     { key: "voice", label: "Voice", type: "select", default: "en_US-norman-medium",
       helpUrl: "https://rhasspy.github.io/piper-samples/" },
     { key: "pauseSeconds", label: "Pause between chunks (seconds)", type: "text",
       default: String(PIPER_PAUSE_DEFAULT_S), placeholder: String(PIPER_PAUSE_DEFAULT_S) },
   ],
-  maxChars: 2000, // chunk size in characters; sentence-sized is safest, VITS gets less natural on long inputs
+  // Chunk size in characters. Keep it small: Piper's memory use grows with chunk length (the text
+  // encoder's attention grows with its square), and 2000 ran iPhone Safari out of memory.
+  maxChars: 400,
   prepareLabel: "Download",
   cacheKey: () => null, // local and free: never cached
   async check(settings) {
@@ -241,18 +317,7 @@ const piper = {
   async createClip(text, settings, { signal, audio }) {
     await piper.prepare(settings);
     if (signal.aborted) throw abortError();
-    const { log, ask } = piperState.model;
-    const started = performance.now();
-    log(`generate (${text.length} chars, voice ${settings.voice}):`, text);
-    const { samples, samplingRate } = await ask({ type: "generate", text, voice: settings.voice });
-    const { peak, nonFinite } = audioStats(samples);
-    log(`  done in ${Math.round(performance.now() - started)} ms: ${samples.length} samples, `
-      + `${(samples.length / samplingRate).toFixed(1)} s at ${samplingRate} Hz, peak ${peak.toFixed(3)}, `
-      + `${nonFinite} bad samples`);
-    if (nonFinite > 0 || peak === 0 || samples.length === 0) {
-      throw new Error(`Piper produced ${samples.length === 0 ? "no" : nonFinite ? "broken (NaN)" : "silent"} audio. `
-        + "See the browser console for details.");
-    }
+    const { samples, samplingRate } = await generateSamples(piperState.model, text, settings.voice);
     if (signal.aborted) throw abortError();
     const padded = withTrailingSilence(samples, samplingRate, piperPauseSeconds(settings.pauseSeconds));
     return createAudioClip(audio.pcmBuffer(padded, samplingRate), audio);
@@ -261,83 +326,44 @@ const piper = {
 
 // ----------------------------------------------------------------- Kokoro
 
-const kokoroState = { worker: null, load: null, ready: false, device: null, nextId: 1,
-  pending: new Map(), onProgress: null, loggedStep: -1 };
-
-const kokoroLog = (...args) => console.log(`[kokoro ${new Date().toLocaleTimeString([], { hour12: false })}]`, ...args);
-
-function kokoroWorker() {
-  if (kokoroState.worker) return kokoroState.worker;
-  const worker = new Worker(new URL("./kokoro-worker.js", import.meta.url), { type: "module" });
-  worker.addEventListener("message", ({ data }) => {
-    if (data.type === "progress") {
-      const fraction = data.total ? data.loaded / data.total : null;
-      const text = fraction == null ? "Loading model..."
-        : `Downloading ${Math.floor(fraction * 100)}% (${megabytes(data.loaded)} / ${megabytes(data.total)} MB)`;
-      const step = fraction == null ? -1 : Math.floor(fraction * 10);
-      if (step !== kokoroState.loggedStep) {
-        kokoroState.loggedStep = step;
-        kokoroLog(text);
-      }
-      kokoroState.onProgress?.({ fraction, text });
-      return;
-    }
-    if (data.type === "log") {
-      kokoroLog("(worker)", data.message);
-      return;
-    }
-    const waiter = kokoroState.pending.get(data.id);
-    if (!waiter) return;
-    kokoroState.pending.delete(data.id);
-    if (data.type === "error") {
-      kokoroLog("worker error:", data.message, data.stack ?? "");
-      waiter.reject(new Error(`Kokoro: ${data.message}`));
-    } else waiter.resolve(data);
-  });
-  worker.addEventListener("error", (e) => {
-    kokoroLog("worker crashed:", e.message, e.filename, e.lineno, e.error?.stack ?? "");
-    const err = new Error(`Kokoro worker failed: ${e.message || "could not start"}`);
-    kokoroState.pending.forEach((w) => w.reject(err));
-    kokoroState.pending.clear();
-  });
-  kokoroState.worker = worker;
-  return worker;
-}
-
-function askKokoro(message) {
-  const id = kokoroState.nextId++;
-  return new Promise((resolve, reject) => {
-    kokoroState.pending.set(id, { resolve, reject });
-    kokoroWorker().postMessage({ ...message, id });
-  });
-}
+// The worker loads one model with every voice in it; `load` is that load's promise.
+const kokoroState = {
+  model: createModelWorker("kokoro", "./kokoro-worker.js", {
+    errorName: "Kokoro",
+    onUnload: () => Object.assign(kokoroState, { load: null, ready: false }),
+  }),
+  load: null, ready: false, device: null,
+};
 
 /** @type {VoiceProvider} */
 const kokoro = {
   id: "kokoro",
   label: ["Kokoro", "Voice"],
+  about: "Runs locally after a one-time download (~310 MB).\nFree and offline, good quality, but slower to generate.",
+  aboutLink: { text: "Runs locally", href: "https://huggingface.co/hexgrad/Kokoro-82M" },
   settings: [{ key: "voice", label: "Voice", type: "select", default: "am_liam",
     helpUrl: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX#samples" }],
   maxChars: 250, // well under the 510-token context; tune by ear
   prepareLabel: "Download",
   cacheKey: () => null, // local and free: never cached
   async check() {
-    return kokoroState.ready ? { ok: true, detail: "Ready" } : { ok: null, detail: "Not downloaded" };
+    return kokoroState.ready ? { ok: true, detail: "Ready" } : { ok: null, detail: "Not loaded" };
   },
   prepare(settings, { onProgress } = {}) {
-    if (onProgress) kokoroState.onProgress = onProgress;
+    const { log, ask, setProgressHandler } = kokoroState.model;
+    if (onProgress) setProgressHandler(onProgress);
     if (kokoroState.load) return kokoroState.load;
     const started = performance.now();
-    kokoroLog("loading model...");
-    kokoroState.load = askKokoro({ type: "load" }).then(
+    log("loading model...");
+    kokoroState.load = ask({ type: "load" }).then(
       ({ voices, device, dtype }) => {
         kokoroState.ready = true;
         kokoroState.device = `${device}/${dtype}`;
-        kokoroLog(`model ready in ${Math.round(performance.now() - started)} ms on ${device} (${dtype}), ${voices.length} voices`);
+        log(`model ready in ${Math.round(performance.now() - started)} ms on ${device} (${dtype}), ${voices.length} voices`);
         return { options: { voice: voices } };
       },
       (err) => {
-        kokoroLog("model load failed:", err?.message ?? err);
+        log("model load failed:", err?.message ?? err);
         kokoroState.load = null; // allow a retry
         throw err;
       },
@@ -347,17 +373,7 @@ const kokoro = {
   async createClip(text, settings, { signal, audio }) {
     await kokoro.prepare(settings);
     if (signal.aborted) throw abortError();
-    const started = performance.now();
-    kokoroLog(`generate (${text.length} chars, voice ${settings.voice}):`, text);
-    const { samples, samplingRate } = await askKokoro({ type: "generate", text, voice: settings.voice });
-    const { peak, nonFinite } = audioStats(samples);
-    kokoroLog(`  done in ${Math.round(performance.now() - started)} ms: ${samples.length} samples, `
-      + `${(samples.length / samplingRate).toFixed(1)} s at ${samplingRate} Hz, peak ${peak.toFixed(3)}, `
-      + `${nonFinite} bad samples`);
-    if (nonFinite > 0 || peak === 0 || samples.length === 0) {
-      throw new Error(`Kokoro produced ${samples.length === 0 ? "no" : nonFinite ? "broken (NaN)" : "silent"} audio `
-        + `on ${kokoroState.device}. See the browser console for details.`);
-    }
+    const { samples, samplingRate } = await generateSamples(kokoroState.model, text, settings.voice, ` on ${kokoroState.device}`);
     if (signal.aborted) throw abortError();
     return createAudioClip(audio.pcmBuffer(samples, samplingRate), audio);
   },
@@ -367,6 +383,8 @@ const kokoro = {
 
 const ELEVENLABS_API = "https://api.elevenlabs.io/v1";
 const ELEVENLABS_MODEL = "eleven_turbo_v2_5";
+const ELEVENLABS_CREDITS_PER_CHAR = 0.5; // Turbo/Flash models; Multilingual v2/v3 cost 1 credit per character
+const SPOKEN_CHARS_PER_MINUTE = 900; // ~150 words/min at ~6 characters per word
 const ELEVENLABS_STABILITY = 0.5;
 const ELEVENLABS_SIMILARITY = 0.5;
 
@@ -374,6 +392,8 @@ const ELEVENLABS_SIMILARITY = 0.5;
 const elevenlabs = {
   id: "elevenlabs",
   label: ["ElevenLabs", "Voice"],
+  about: "Cloud API using your own ElevenLabs key.\nHighest quality and fast, but uses your account credits.",
+  aboutLink: { text: "Cloud API", href: "https://elevenlabs.io/app/settings/api-keys" },
   settings: [
     { key: "apiKey", label: "API Key", type: "password", default: "",
       helpUrl: "https://elevenlabs.io/app/settings/api-keys", placeholder: "Enter your ElevenLabs API key" },
@@ -387,7 +407,10 @@ const elevenlabs = {
     const res = await fetch(`${ELEVENLABS_API}/user`, { headers: { "xi-api-key": s.apiKey }, signal });
     if (!res.ok) return { ok: false, detail: `Key rejected (${await responseDetail(res)})` };
     const { character_count: used, character_limit: limit } = (await res.json()).subscription ?? {};
-    const usage = limit ? `, ${Math.round((used / limit) * 100)}% of characters used` : "";
+    const minutesLeft = Math.max(0, limit - used) / ELEVENLABS_CREDITS_PER_CHAR / SPOKEN_CHARS_PER_MINUTE;
+    const usage = limit
+      ? `, ${Math.round((used / limit) * 100)}% of credits used (~${Math.round(minutesLeft).toLocaleString()} min left)`
+      : "";
     return { ok: true, detail: `Connected${usage}` };
   },
   async createClip(text, s, { signal, audio }) {

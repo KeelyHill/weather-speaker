@@ -11,7 +11,14 @@
 // Large downloads go through the Cache API, so they happen once and work offline after.
 // Only one voice model is kept in memory at a time; switching voices reloads from the cache.
 
+import { log, describe, withStack, createQueue, postProgress, logUncaughtErrors } from "./worker-shared.js";
+
 const ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
+// Fallback for devices that can't start the one above. Since 1.19 ORT ships only a multithreaded
+// build, whose shared WebAssembly memory reserves its 4 GB maximum up front; older iPads (and
+// other low-memory devices) refuse that with "RangeError: Out of memory" before anything runs.
+// 1.18 still has a single-threaded build with ordinary, growable memory.
+const ORT_FALLBACK_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/";
 const PHONEMIZE_MODULE = "https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web@1.0.3/dist/piper-DeOu3H9E.js";
 const PHONEMIZE_BASE = "https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize";
 const VOICE_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US";
@@ -42,35 +49,14 @@ const TARGET_PEAK = 0.9;
 
 let shared = null; // Promise of { ort, phonemize }: the same for every voice
 let current = null; // { id, promise of { session, config } }: the one voice in memory
-let queue = Promise.resolve(); // loads and generates run one at a time
 
-const log = (message) => postMessage({ type: "log", message });
-const describe = (err) => (err instanceof Error ? `${err.name}: ${err.message}` : String(err));
-const withStack = (err) => (err?.stack ? `${describe(err)}\n${err.stack}` : describe(err));
-const enqueue = (task) => {
-  const run = queue.then(task);
-  queue = run.catch(() => {});
-  return run;
-};
+const enqueue = createQueue(); // loads and generates run one at a time
 
-// Errors outside a message handler (module load failures, unhandled promise rejections)
-// would otherwise vanish or show up as an empty "worker crashed" line on the page.
-self.addEventListener("error", (e) => {
-  log(`uncaught error: ${e.message} at ${e.filename}:${e.lineno}:${e.colno}`);
-});
-self.addEventListener("unhandledrejection", (e) => {
-  log(`unhandled rejection: ${withStack(e.reason)}`);
-});
+logUncaughtErrors();
 
 /** One overall percentage for everything a single load downloads. */
 function reportProgress(progress) {
-  let loaded = 0;
-  let total = 0;
-  for (const f of progress.values()) {
-    loaded += f.loaded;
-    total += f.total;
-  }
-  postMessage({ type: "progress", loaded, total });
+  postProgress(progress.values());
 }
 
 async function readWithProgress(res, spec, progress) {
@@ -143,13 +129,12 @@ function loadShared(progress) {
       fetchFile(PHONEMIZER_WASM, progress),
       fetchFile(PHONEMIZER_DATA, progress),
     ]);
-    const ort = await import(`${ORT_BASE}ort.wasm.min.mjs`);
-    ort.env.wasm.wasmPaths = ORT_BASE;
     // Without cross-origin isolation (serve.py sets it) ORT quietly falls back to one thread.
-    ort.env.wasm.numThreads = Math.min(4, self.navigator.hardwareConcurrency || 1);
+    const ort = await importOrt(ORT_BASE, "ort.wasm.min.mjs", Math.min(4, self.navigator.hardwareConcurrency || 1));
     const phonemize = await createPhonemizer(URL.createObjectURL(wasm), URL.createObjectURL(data));
-    log(`runtime ready (threads: ${ort.env.wasm.numThreads})`);
-    return { ort, phonemize };
+    log(`runtime loaded (threads: ${ort.env.wasm.numThreads}); it starts with the first voice`);
+    // ort is replaced by the fallback runtime if this one can't start.
+    return { ort, phonemize, fallback: false };
   })().catch((err) => {
     shared = null; // allow a retry
     throw err;
@@ -169,11 +154,39 @@ async function loadVoiceFiles(id) {
   log(`loading ${id}...`);
   const runtime = loadShared(progress);
   const [model, configBlob] = await Promise.all([fetchFile(spec.model, progress), fetchFile(spec.config, progress)]);
-  const { ort } = await runtime;
+  const rt = await runtime;
   const config = JSON.parse(await configBlob.text());
-  const session = await ort.InferenceSession.create(await model.arrayBuffer(), { executionProviders: ["wasm"] });
-  log(`${id} ready in ${Math.round(performance.now() - started)} ms`);
+  const bytes = new Uint8Array(await model.arrayBuffer());
+  let session;
+  try {
+    session = await createSession(rt.ort, bytes);
+  } catch (err) {
+    // ORT can't retry a failed start, so a fallback needs its own copy of the library.
+    if (rt.fallback || !/no available backend/i.test(err?.message ?? "")) throw err;
+    log(`runtime could not start (${describe(err)}); retrying with single-threaded onnxruntime-web 1.18`);
+    rt.ort = await importOrt(ORT_FALLBACK_BASE, "esm/ort.wasm.min.js", 1);
+    rt.fallback = true;
+    session = await createSession(rt.ort, bytes);
+  }
+  log(`${id} ready in ${Math.round(performance.now() - started)} ms (threads: ${rt.ort.env.wasm.numThreads}${rt.fallback ? ", fallback runtime" : ""})`);
   return { session, config };
+}
+
+function createSession(ort, bytes) {
+  // No memory arena or pattern: chunks differ in length, and the arena keeps (and fragments)
+  // the largest buffers it ever needed. WASM memory never shrinks, so on iPhone that runs out.
+  return ort.InferenceSession.create(bytes, {
+    executionProviders: ["wasm"],
+    enableCpuMemArena: false,
+    enableMemPattern: false,
+  });
+}
+
+async function importOrt(base, file, numThreads) {
+  const ort = await import(`${base}${file}`);
+  ort.env.wasm.wasmPaths = base;
+  ort.env.wasm.numThreads = numThreads;
+  return ort;
 }
 
 /** Must run inside the queue: it swaps the in-memory voice. */
@@ -212,7 +225,9 @@ async function synthesize(text, voiceId) {
   };
   const { output } = await session.run(feeds);
   // Copy: output.data may be backed by memory we can't transfer.
-  return { samples: normalize(Float32Array.from(output.data)), samplingRate: config.audio?.sample_rate ?? 22050 };
+  const samples = normalize(Float32Array.from(output.data));
+  output.dispose?.(); // free the output tensor now, not whenever GC gets to it
+  return { samples, samplingRate: config.audio?.sample_rate ?? 22050, phonemes: ids.length };
 }
 
 const voiceOptions = () => Object.entries(VOICES).map(([value, { label }]) => ({ value, label }));
@@ -237,7 +252,7 @@ self.addEventListener("message", async ({ data }) => {
         const started = performance.now();
         try {
           const audio = await synthesize(data.text, data.voice);
-          log(`${tag} generated ${audio.samples.length} samples in ${Math.round(performance.now() - started)} ms: ${JSON.stringify(preview)}`);
+          log(`${tag} generated ${audio.samples.length} samples from ${audio.phonemes} phoneme ids in ${Math.round(performance.now() - started)} ms: ${JSON.stringify(preview)}`);
           return audio;
         } catch (err) {
           log(`${tag} generate failed after ${Math.round(performance.now() - started)} ms: ${JSON.stringify(preview)}\n${withStack(err)}`);

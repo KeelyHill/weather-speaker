@@ -34,11 +34,14 @@ export function ordinalWords(n) {
   return words.slice(0, -last.length) + fixed;
 }
 
-/** 24-hour clock -> "ten forty-three A.M.", "noon", "midnight", "two oh five P.M." */
+/**
+ * 24-hour clock -> "ten forty-three AM", "noon", "midnight", "two oh five PM".
+ * No periods: voices treat "P.M." as a sentence end and pause after it.
+ */
 export function spokenTime(hours, minutes) {
   if (minutes === 0 && hours === 12) return "noon";
   if (minutes === 0 && (hours === 0 || hours === 24)) return "midnight";
-  const suffix = hours % 24 < 12 ? "A.M." : "P.M.";
+  const suffix = hours % 24 < 12 ? "AM" : "PM";
   const h12 = hours % 12 === 0 ? 12 : hours % 12;
   let mins = "";
   if (minutes > 0 && minutes < 10) mins = ` oh ${ONES[minutes]}`;

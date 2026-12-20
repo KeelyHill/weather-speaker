@@ -1,2 +1,6 @@
 .tmp
 tests/fixtures/afd*
+tests/fixtures/index.json
+.DS_Store
+__pycache__/
+vendor/

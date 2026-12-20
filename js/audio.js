@@ -1,5 +1,5 @@
 // The one shared AudioContext, the voice/effects buses, the speaker-cone
-// analyser, and the two synthesized effects (key click, tuning static).
+// analyser, and the synthesized effects (key click, voice slide, tuning static).
 // Effects are fire-and-forget: if audio isn't available they're skipped.
 
 const CLICK = {
@@ -89,8 +89,6 @@ export function onStateChange(fn) {
   return () => stateListeners.delete(fn);
 }
 
-export const isRunning = () => ctx?.state === "running";
-
 /** Current voice loudness, 0..1 (RMS of the waveform). */
 export function voiceLevel() {
   if (!analyser) return 0;
@@ -161,6 +159,80 @@ export function playClick() {
     });
   } catch (err) {
     console.warn("Click effect skipped", err);
+  }
+}
+
+// ------------------------------------------------- voice selector slide
+// Detent ticks spaced evenly along the track, timed to the slider's own
+// motion (CSS "transition: transform 0.3s ease"), so they bunch up as the
+// slider speeds through the middle and spread out as it settles.
+
+const SLIDE = {
+  durationS: 0.3, // keep in step with .voice-selector-slider in style.css
+  curvePoints: 256,
+  ticksPerStep: 6, // ticks per voice position moved
+  tickRate: [1.3, 0.3], // click-noise playback rate: base + random spread
+  tickHz: [2600, 500], // band-pass center: base + random spread
+  tickQ: 1.5,
+  topCutHz: 4000, // low-pass that trims the top end
+  gain: 0.36,
+};
+
+let slidePositions = null;
+
+/**
+ * CSS "ease" is cubic-bezier(0.25, 0.1, 0.25, 1). Returns the slider's
+ * position (0..1) sampled at n even time steps across the transition.
+ */
+function easePositions(n) {
+  const bez = (a, b, t) => 3 * a * (1 - t) ** 2 * t + 3 * b * (1 - t) * t ** 2 + t ** 3;
+  const steps = 2000;
+  const xs = [];
+  const ys = [];
+  for (let i = 0; i <= steps; i++) {
+    xs.push(bez(0.25, 0.25, i / steps));
+    ys.push(bez(0.1, 1, i / steps));
+  }
+  const pos = new Float32Array(n);
+  let j = 0;
+  for (let k = 0; k < n; k++) {
+    const x = k / (n - 1);
+    while (j < steps && xs[j + 1] < x) j++;
+    pos[k] = ys[j];
+  }
+  return pos;
+}
+
+/**
+ * The voice selector sliding: a ratchet of small ticks.
+ * @param {number} distance  positions moved (1 = neighbor); more ticks for longer slides
+ */
+export function playSlide({ distance = 1 } = {}) {
+  if (!usable()) return;
+  try {
+    clickNoise ??= makeClickNoise();
+    slidePositions ??= easePositions(SLIDE.curvePoints);
+    const pos = slidePositions;
+    const t = ctx.currentTime + 0.005;
+    const steps = Math.max(1, distance);
+    const gainValue = SLIDE.gain * Math.min(1.3, 0.85 + 0.15 * steps); // longer slides a bit louder
+    const total = SLIDE.ticksPerStep * steps;
+    let next = 1;
+    for (let k = 0; k < pos.length && next < total; k++) {
+      if (pos[k] < next / total) continue;
+      const src = ctx.createBufferSource();
+      src.buffer = clickNoise;
+      src.playbackRate.value = SLIDE.tickRate[0] + Math.random() * SLIDE.tickRate[1];
+      const frequency = SLIDE.tickHz[0] + Math.random() * SLIDE.tickHz[1];
+      const filter = new BiquadFilterNode(ctx, { type: "bandpass", frequency, Q: SLIDE.tickQ });
+      const topCut = new BiquadFilterNode(ctx, { type: "lowpass", frequency: SLIDE.topCutHz });
+      const gain = new GainNode(ctx, { gain: gainValue });
+      src.connect(filter).connect(topCut).connect(gain).connect(effectsBus);
+      src.start(t + (k / (pos.length - 1)) * SLIDE.durationS);
+      next++;
+    }
+  } catch (err) {
+    console.warn("Slide effect skipped", err);
   }
 }
 

@@ -5,42 +5,50 @@
 //   { id, type: "ready", voices, device, dtype }
 //   { id, type: "audio", samples, samplingRate }  { id, type: "error", message, stack }
 
-import { KokoroTTS } from "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js";
+import { log, describe, withStack, createQueue, postProgress, logUncaughtErrors } from "./worker-shared.js";
+
+const KOKORO_MODULE = "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js";
 
 const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
+// WebGPU is switched off for now: every load uses WASM + q4. Set to true to try WebGPU + fp16 again.
+const TRY_WEBGPU = false;
 
 let tts = null;
 let runtime = { device: null, dtype: null };
-let queue = Promise.resolve(); // one generate() at a time
 const files = new Map(); // file -> { loaded, total }
 
-const log = (message) => postMessage({ type: "log", message });
-const describe = (err) => (err instanceof Error ? `${err.name}: ${err.message}` : String(err));
-const withStack = (err) => (err?.stack ? `${describe(err)}\n${err.stack}` : describe(err));
+const enqueue = createQueue(); // one generate() at a time
 
-// Errors outside a message handler (module load failures, unhandled promise rejections)
-// would otherwise vanish or show up as an empty "worker crashed" line on the page.
-self.addEventListener("error", (e) => {
-  log(`uncaught error: ${e.message} at ${e.filename}:${e.lineno}:${e.colno}`);
-});
-self.addEventListener("unhandledrejection", (e) => {
-  log(`unhandled rejection: ${withStack(e.reason)}`);
-});
+logUncaughtErrors();
 
 function reportProgress(event) {
   if (event.status !== "progress" || !event.file) return;
   files.set(event.file, { loaded: event.loaded ?? 0, total: event.total ?? 0 });
-  let loaded = 0;
-  let total = 0;
-  for (const f of files.values()) {
-    loaded += f.loaded;
-    total += f.total;
-  }
-  postMessage({ type: "progress", loaded, total });
+  postProgress(files.values());
+}
+
+// Safari (WebKit) refuses a module worker's static `import` of a cross-origin script when the
+// page is cross-origin isolated (COEP require-corp), even though jsDelivr sends CORS and CORP
+// headers: https://bugs.webkit.org/show_bug.cgi?id=261734. fetch() is allowed, so download the
+// bundle and import it from a same-origin blob: URL. kokoro.web.js is a single file with no
+// imports of its own, so nothing in it resolves relative to its URL. The blob URL is kept,
+// not revoked, because the bundled onnxruntime may look at import.meta.url later.
+let kokoroModule = null;
+function importKokoro() {
+  kokoroModule ??= (async () => {
+    const response = await fetch(KOKORO_MODULE);
+    if (!response.ok) throw new Error(`could not download kokoro-js (HTTP ${response.status})`);
+    const blob = new Blob([await response.text()], { type: "text/javascript" });
+    return import(URL.createObjectURL(blob));
+  })().catch((err) => {
+    kokoroModule = null; // allow a retry
+    throw err;
+  });
+  return kokoroModule;
 }
 
 async function hasWebGpu() {
-  return false;
+  if (!TRY_WEBGPU) return false;
   try {
     return Boolean(self.navigator.gpu && (await self.navigator.gpu.requestAdapter()));
   } catch (err) {
@@ -52,6 +60,13 @@ async function hasWebGpu() {
 async function load() {
   if (tts) return tts;
   postMessage({ type: "progress", loaded: 0, total: 0 });
+  let KokoroTTS;
+  try {
+    ({ KokoroTTS } = await importKokoro());
+  } catch (err) {
+    log(`loading kokoro-js failed: ${withStack(err)}`);
+    throw err;
+  }
   const webgpu = await hasWebGpu();
   runtime = { device: webgpu ? "webgpu" : "wasm", dtype: webgpu ? "fp16" : "q4" };
   log(`WebGPU ${webgpu ? "available" : "not available"}; using ${runtime.device} + ${runtime.dtype}`);
@@ -79,7 +94,7 @@ self.addEventListener("message", async ({ data }) => {
     if (type === "load") {
       postMessage({ id, type: "ready", voices: voiceOptions(await load()), ...runtime });
     } else if (type === "generate") {
-      const run = queue.then(async () => {
+      const audio = await enqueue(async () => {
         const model = await load();
         const preview = data.text.length > 60 ? `${data.text.slice(0, 60)}...` : data.text;
         const tag = `[#${id}]`;
@@ -94,8 +109,6 @@ self.addEventListener("message", async ({ data }) => {
           throw err;
         }
       });
-      queue = run.catch(() => {});
-      const audio = await run;
       postMessage({ id, type: "audio", samples: audio.audio, samplingRate: audio.sampling_rate }, [audio.audio.buffer]);
     }
   } catch (err) {

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Weather Speaker: human listen</title>
+    <style>
+      body { background: #111; color: #ccc; font: 13px/1.4 ui-monospace, monospace; padding: 1rem; max-width: 60rem; }
+      .controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: 1rem; }
+      .case { border-top: 1px solid #333; padding: 0.6rem 0; }
+      .case h2 { font-size: 13px; margin: 0 0 0.3rem; color: #eee; }
+      .raw { color: #888; }
+      h2.group { font-size: 15px; color: #9cf; margin: 1.2rem 0 0.2rem; }
+      .spoken { color: #9c9; }
+      .listen { color: #cc9; }
+      .case.playing h2::before { content: "▶ "; color: #9c9; }
+      #status { color: #c99; min-height: 1.4em; }
+      button, select { font: inherit; }
+    </style>
+  </head>
+  <body>
+    <h1>Human listen</h1>
+    <p>Plays tricky phrases through one voice so you can hear them. It uses your saved voice
+      settings from the main page (Piper and Kokoro voice, ElevenLabs key).</p>
+    <div class="controls">
+      <label>Voice <select id="voice"></select></label>
+      <button id="all">Play all</button>
+      <button id="pause">Pause</button>
+      <button id="stop">Stop</button>
+    </div>
+    <div id="status"></div>
+    <div id="cases"></div>
+    <script type="module" src="./listen.js"></script>
+  </body>
+</html>

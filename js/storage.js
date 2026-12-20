@@ -4,7 +4,7 @@ const SETTINGS_KEY = "weatherSpeaker.settings";
 const SETTINGS_VERSION = 1;
 const CACHE_DB = "WeatherSpeakerAudioCache-v2";
 const CACHE_STORE = "clips";
-export const CACHE_LIFETIME_MS = 6 * 60 * 60 * 1000; // Q14: 6 hours
+const CACHE_LIFETIME_MS = 6 * 60 * 60 * 1000; // Q14: 6 hours
 
 /**
  * @typedef {Object} Settings
@@ -25,7 +25,7 @@ function readJson(storage, key) {
 }
 
 /** Copies the prototype's separate keys into one object. Old keys are left in place. */
-export function migrateLegacy(storage) {
+function migrateLegacy(storage) {
   const get = (k) => storage.getItem(k) || undefined;
   const pick = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
   return {
@@ -60,6 +60,15 @@ export function saveSettings(settings, storage = globalThis.localStorage) {
     storage?.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch (err) {
     console.warn("Could not save settings", err);
+  }
+}
+
+/** Clears everything this site keeps in localStorage (settings and the prototype's old keys). */
+export function resetSettings(storage = globalThis.localStorage) {
+  try {
+    storage?.clear();
+  } catch (err) {
+    console.warn("Could not reset settings", err);
   }
 }
 
