@@ -3,7 +3,8 @@
 // Messages out:
 //   { type: "progress", loaded, total }  { type: "log", message }
 //   { id, type: "ready", voices: [{ value, label }], device, dtype }
-//   { id, type: "audio", samples, samplingRate }  { id, type: "error", message, stack }
+//   { id, type: "audio", samples, samplingRate }
+//   { id, type: "error", stage, step, name, message, raw, stack } (see errorReply in worker-shared.js)
 //
 // Two pieces, both pinned CDN modules, no server:
 //   - piper-phonemize (espeak-ng compiled to WASM): text -> phoneme ids
@@ -11,7 +12,7 @@
 // Large downloads go through the Cache API, so they happen once and work offline after.
 // Only one voice model is kept in memory at a time; switching voices reloads from the cache.
 
-import { log, describe, withStack, createQueue, postProgress, logUncaughtErrors } from "./worker-shared.js";
+import { log, describe, withStack, atStep, errorReply, createQueue, postProgress, logUncaughtErrors } from "./worker-shared.js";
 
 const ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
 // Fallback for devices that can't start the one above. Since 1.19 ORT ships only a multithreaded
@@ -125,13 +126,15 @@ async function createPhonemizer(wasmUrl, dataUrl) {
 /** The phonemizer and ONNX runtime: loaded once, with the first voice's progress. */
 function loadShared(progress) {
   shared ??= (async () => {
-    const [wasm, data] = await Promise.all([
+    const [wasm, data] = await atStep("downloading the phonemizer", () => Promise.all([
       fetchFile(PHONEMIZER_WASM, progress),
       fetchFile(PHONEMIZER_DATA, progress),
-    ]);
+    ]));
     // Without cross-origin isolation (serve.py sets it) ORT quietly falls back to one thread.
-    const ort = await importOrt(ORT_BASE, "ort.wasm.min.mjs", Math.min(4, self.navigator.hardwareConcurrency || 1));
-    const phonemize = await createPhonemizer(URL.createObjectURL(wasm), URL.createObjectURL(data));
+    const ort = await atStep("loading onnxruntime-web",
+      () => importOrt(ORT_BASE, "ort.wasm.min.mjs", Math.min(4, self.navigator.hardwareConcurrency || 1)));
+    const phonemize = await atStep("starting the phonemizer",
+      () => createPhonemizer(URL.createObjectURL(wasm), URL.createObjectURL(data)));
     log(`runtime loaded (threads: ${ort.env.wasm.numThreads}); it starts with the first voice`);
     // ort is replaced by the fallback runtime if this one can't start.
     return { ort, phonemize, fallback: false };
@@ -153,20 +156,21 @@ async function loadVoiceFiles(id) {
   const started = performance.now();
   log(`loading ${id}...`);
   const runtime = loadShared(progress);
-  const [model, configBlob] = await Promise.all([fetchFile(spec.model, progress), fetchFile(spec.config, progress)]);
+  const [model, configBlob] = await atStep(`downloading voice ${id}`,
+    () => Promise.all([fetchFile(spec.model, progress), fetchFile(spec.config, progress)]));
   const rt = await runtime;
-  const config = JSON.parse(await configBlob.text());
-  const bytes = new Uint8Array(await model.arrayBuffer());
+  const config = await atStep(`reading voice ${id}'s config`, async () => JSON.parse(await configBlob.text()));
+  const bytes = await atStep(`reading voice ${id}'s model file`, async () => new Uint8Array(await model.arrayBuffer()));
   let session;
   try {
-    session = await createSession(rt.ort, bytes);
+    session = await atStep(`starting voice ${id} in onnxruntime-web`, () => createSession(rt.ort, bytes));
   } catch (err) {
     // ORT can't retry a failed start, so a fallback needs its own copy of the library.
     if (rt.fallback || !/no available backend/i.test(err?.message ?? "")) throw err;
     log(`runtime could not start (${describe(err)}); retrying with single-threaded onnxruntime-web 1.18`);
-    rt.ort = await importOrt(ORT_FALLBACK_BASE, "esm/ort.wasm.min.js", 1);
+    rt.ort = await atStep("loading fallback onnxruntime-web 1.18", () => importOrt(ORT_FALLBACK_BASE, "esm/ort.wasm.min.js", 1));
     rt.fallback = true;
-    session = await createSession(rt.ort, bytes);
+    session = await atStep(`starting voice ${id} in fallback onnxruntime-web 1.18`, () => createSession(rt.ort, bytes));
   }
   log(`${id} ready in ${Math.round(performance.now() - started)} ms (threads: ${rt.ort.env.wasm.numThreads}${rt.fallback ? ", fallback runtime" : ""})`);
   return { session, config };
@@ -216,14 +220,15 @@ function normalize(samples) {
 
 async function synthesize(text, voiceId) {
   const { session, config, ort, phonemize } = await useVoice(voiceId);
-  const ids = phonemize(text, config.espeak?.voice ?? "en-us");
+  const ids = await atStep(`turning ${text.length} chars into phonemes`, () => phonemize(text, config.espeak?.voice ?? "en-us"));
   const { noise_scale: noise = 0.667, length_scale: length = 1, noise_w: noiseW = 0.8 } = config.inference ?? {};
   const feeds = {
     input: new ort.Tensor("int64", BigInt64Array.from(ids, BigInt), [1, ids.length]),
     input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(ids.length)), [1]),
     scales: new ort.Tensor("float32", Float32Array.of(noise, length, noiseW), [3]),
   };
-  const { output } = await session.run(feeds);
+  const where = `running the voice model on ${ids.length} phoneme ids (${text.length} chars)`;
+  const { output } = await atStep(where, () => session.run(feeds));
   // Copy: output.data may be backed by memory we can't transfer.
   const samples = normalize(Float32Array.from(output.data));
   output.dispose?.(); // free the output tensor now, not whenever GC gets to it
@@ -262,6 +267,6 @@ self.addEventListener("message", async ({ data }) => {
       postMessage({ id, type: "audio", samples, samplingRate }, [samples.buffer]);
     }
   } catch (err) {
-    postMessage({ id, type: "error", message: err?.message ?? String(err), stack: err?.stack });
+    postMessage(errorReply(id, err, type));
   }
 });

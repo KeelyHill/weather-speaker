@@ -2,7 +2,7 @@
 // Run python3 serve.py and open /tests/ in a browser. See tests/README.md.
 
 import * as rules from "../js/rules.data.js";
-import { parseAfd, buildDialog, cleanText, chunkText, chunkDialog, defaultIgnore, signoffNames, pauseAtLineBreaks,
+import { parseAfd, buildDialog, cleanText, chunkText, chunkDialog, dialMarks, defaultIgnore, signoffNames, pauseAtLineBreaks,
   speakableHeader, sectionIdFor, greeting } from "../js/dialog.js";
 import { numberToWords, ordinalWords, spokenTime } from "../js/words.js";
 import { PROVIDERS } from "../js/voices.js";
@@ -247,6 +247,26 @@ test("no chunk exceeds maxChars, nothing is lost", () => {
       eq(words(chunks.map((c) => c.text).join(" ")), words(s.segments.map((x) => x.text).join(" ")), `${p.id} ${s.label}`);
     }
   }
+});
+
+test("dial marks: one per section read, in order, each where its header is spoken", () => {
+  for (const s of dialogs) {
+    const discussion = s.segments.find((x) => x.id === "discussion");
+    if (!discussion) continue;
+    const read = s.afd.sections.filter((x) => x.id === "other" || !defaultIgnore()[x.id]);
+    eq(discussion.marks.length, read.length, `${s.label} marks`);
+    for (const m of discussion.marks) {
+      // the mark's offset is the first character of that section's spoken header
+      assert(/^[A-Z]/.test(discussion.text.slice(m.at)), `${s.label} ${m.id}: ${JSON.stringify(discussion.text.slice(m.at, m.at + 30))}`);
+      assert(discussion.text.slice(m.at - 2, m.at) === "\n\n", `${s.label} ${m.id} starts a paragraph`);
+    }
+    for (const p of PROVIDERS) {
+      const marks = dialMarks(chunkDialog(s.segments, p.maxChars));
+      eq(marks.length, read.length, `${p.id} ${s.label}`);
+      marks.forEach((m, i) => assert(m.at > 0 && m.at < 1 && (i === 0 || m.at > marks[i - 1].at), `${p.id} ${s.label} ${m.id} ${m.at}`));
+    }
+  }
+  eq(dialMarks([]).length, 0);
 });
 
 test("chunker never splits numbers or words", () => {

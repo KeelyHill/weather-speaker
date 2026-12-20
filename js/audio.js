@@ -9,23 +9,37 @@ const CLICK = {
   gain: 0.8,
 };
 
+// AM-band static: white noise squeezed into an AM receiver's narrow passband,
+// with slow fading (signal strength wandering) and a faint heterodyne whistle
+// that slides down as the station tunes in.
 const STATIC = {
   bufferS: 30, // looped white-noise buffer
   noiseLevel: 0.4,
-  burstsPerSecond: 0.8, // occasional louder bursts
+  burstsPerSecond: 0.8, // occasional louder crackles
   burstLengthS: [0.02, 0.12],
-  sweepFromHz: 4000,
-  sweepToHz: 1000,
+  highpassHz: 300, // AM receivers pass roughly 300 Hz..3-4 kHz
+  sweepFromHz: 3800, // low-pass narrows from here...
+  sweepToHz: 2200, // ...to here while tuning
   sweepS: 5,
-  // [seconds from start, gain]: peaks at 0.1, dips to 0.025, rises again
-  envelope: [[0, 0], [0.25, 0.1], [1.3, 0.025], [2.5, 0.07]],
-  fadeOutS: 1,
+  fadingHz: 0.35, // slow swell and sag, like skywave fading
+  fadingDepth: 0.3, // 0 = steady, 1 = fades to silence
+  whistle: { fromHz: 1400, toHz: 250, sweepS: 3, gain: 0.012 }, // gain 0 turns it off
+  // [seconds from start, gain]: peaks, dips, rises again
+  envelope: [[0, 0], [0.25, 0.14], [1.3, 0.035], [2.5, 0.1]],
+  fadeOutS: 1, // plain stop (Stop key, setting turned off)
+};
+
+// Static -> voice handover once the first clip starts.
+const CROSSFADE = {
+  seconds: 1.2,
+  voiceFrom: 0.15, // the voice starts this loud and rises to 1
 };
 
 let ctx = null;
 let voiceBus = null;
 let effectsBus = null;
 let analyser = null;
+let voiceFade = null; // after the analyser, so the cone sees the voice at full level
 let staticNoise = null;
 let clickNoise = null;
 const stateListeners = new Set();
@@ -45,7 +59,8 @@ function ensureContext() {
   analyser.fftSize = 1024;
   // Only the voice bus feeds the analyser, so clicks and static never move the cone.
   voiceBus.connect(analyser);
-  analyser.connect(master);
+  voiceFade = ctx.createGain();
+  analyser.connect(voiceFade).connect(master);
   effectsBus.connect(master);
   ctx.addEventListener("statechange", () => stateListeners.forEach((fn) => fn(ctx.state)));
   return ctx;
@@ -89,14 +104,25 @@ export function onStateChange(fn) {
   return () => stateListeners.delete(fn);
 }
 
-/** Current voice loudness, 0..1 (RMS of the waveform). */
-export function voiceLevel() {
+// Speech fundamentals live in lowHz..highHz. The analyser's byte levels sit
+// around 0.6-0.8 while someone talks, so floor..ceil is stretched to 0..1.
+const BASS = { lowHz: 60, highHz: 300, floor: 0.5, ceil: 0.8 };
+
+/**
+ * 0..1, how much bass the voice has right now, from the average of the
+ * analyser's low frequency bins (already smoothed a little by the analyser).
+ */
+export function bassLevel() {
   if (!analyser) return 0;
-  const data = new Float32Array(analyser.fftSize);
-  analyser.getFloatTimeDomainData(data);
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(data);
+  const binHz = ctx.sampleRate / analyser.fftSize;
+  const from = Math.max(1, Math.floor(BASS.lowHz / binHz));
+  const to = Math.max(from, Math.ceil(BASS.highHz / binHz));
   let sum = 0;
-  for (const v of data) sum += v * v;
-  return Math.min(1, Math.sqrt(sum / data.length) * 3);
+  for (let i = from; i <= to; i++) sum += data[i];
+  const raw = sum / (to - from + 1) / 255;
+  return Math.min(1, Math.max(0, (raw - BASS.floor) / (BASS.ceil - BASS.floor)));
 }
 
 /** Encoded audio (mp3, wav...) -> AudioBuffer. */
@@ -236,9 +262,44 @@ export function playSlide({ distance = 1 } = {}) {
   }
 }
 
+/** Equal-power curve from `from` to `to`; `rising` uses sin, falling uses cos. */
+function powerCurve(from, to, rising) {
+  const n = 64;
+  const curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * (Math.PI / 2);
+    const shape = rising ? Math.sin(x) : 1 - Math.cos(x);
+    curve[i] = from + (to - from) * shape;
+  }
+  return curve;
+}
+
+/** Replaces whatever `param` was doing with `curve` over `seconds`, starting now. */
+function glide(param, curve, seconds) {
+  const now = ctx.currentTime;
+  param.cancelScheduledValues(now);
+  param.setValueAtTime(curve[0], now);
+  param.setValueCurveAtTime(curve, now, seconds);
+}
+
 /**
- * Starts the tuning static. Returns { stop() } that fades it out.
- * @returns {{ stop: () => void }}
+ * Brings the voice up from quiet to full over the crossfade, as the static
+ * goes. Call when the first clip starts while static is playing.
+ */
+export function fadeInVoice() {
+  if (!usable() || !voiceFade) return;
+  try {
+    glide(voiceFade.gain, powerCurve(CROSSFADE.voiceFrom, 1, true), CROSSFADE.seconds);
+  } catch (err) {
+    voiceFade.gain.value = 1;
+    console.warn("Voice fade-in skipped", err);
+  }
+}
+
+/**
+ * Starts the AM tuning static. Returns { stop({ crossfade }) }: a plain stop
+ * fades it out; crossfade fades it under the voice (pair with fadeInVoice()).
+ * @returns {{ stop: (opts?: { crossfade?: boolean }) => void }}
  */
 export function startStatic() {
   const none = { stop() {} };
@@ -246,26 +307,57 @@ export function startStatic() {
   try {
     staticNoise ??= makeStaticNoise();
     const t = ctx.currentTime;
+    const sources = [];
+
     const src = ctx.createBufferSource();
     src.buffer = staticNoise;
     src.loop = true;
-    const filter = new BiquadFilterNode(ctx, { type: "lowpass", frequency: STATIC.sweepFromHz });
-    filter.frequency.setValueAtTime(STATIC.sweepFromHz, t);
-    filter.frequency.exponentialRampToValueAtTime(STATIC.sweepToHz, t + STATIC.sweepS);
+    sources.push(src);
+    const highpass = new BiquadFilterNode(ctx, { type: "highpass", frequency: STATIC.highpassHz, Q: 0.7 });
+    const lowpass = new BiquadFilterNode(ctx, { type: "lowpass", frequency: STATIC.sweepFromHz, Q: 0.7 });
+    lowpass.frequency.setValueAtTime(STATIC.sweepFromHz, t);
+    lowpass.frequency.exponentialRampToValueAtTime(STATIC.sweepToHz, t + STATIC.sweepS);
+
+    // Fading: a slow sine wobbles the level between 1 - depth and 1.
+    const fading = new GainNode(ctx, { gain: 1 - STATIC.fadingDepth / 2 });
+    const lfo = new OscillatorNode(ctx, { frequency: STATIC.fadingHz });
+    lfo.connect(new GainNode(ctx, { gain: STATIC.fadingDepth / 2 })).connect(fading.gain);
+    sources.push(lfo);
+
     const gain = new GainNode(ctx, { gain: 0 });
     for (const [at, value] of STATIC.envelope) gain.gain.linearRampToValueAtTime(value, t + at);
-    src.connect(filter).connect(gain).connect(effectsBus);
-    src.start(t);
+    src.connect(highpass).connect(lowpass).connect(fading).connect(gain).connect(effectsBus);
+
+    // Heterodyne whistle: the carrier beating against the receiver, gliding
+    // down in pitch and away as the station comes in.
+    const { whistle } = STATIC;
+    if (whistle.gain > 0) {
+      const tone = new OscillatorNode(ctx, { frequency: whistle.fromHz });
+      tone.frequency.setValueAtTime(whistle.fromHz, t);
+      tone.frequency.exponentialRampToValueAtTime(whistle.toHz, t + whistle.sweepS);
+      const toneGain = new GainNode(ctx, { gain: 0 });
+      toneGain.gain.setValueAtTime(0, t);
+      toneGain.gain.linearRampToValueAtTime(whistle.gain, t + 0.3);
+      toneGain.gain.linearRampToValueAtTime(0, t + whistle.sweepS);
+      tone.connect(toneGain).connect(lowpass);
+      tone.start(t);
+      tone.stop(t + whistle.sweepS + 0.05);
+    }
+
+    sources.forEach((s) => s.start(t));
     let stopped = false;
     return {
-      stop() {
+      stop({ crossfade = false } = {}) {
         if (stopped) return;
         stopped = true;
-        const now = ctx.currentTime;
-        gain.gain.cancelScheduledValues(now);
-        gain.gain.setValueAtTime(gain.gain.value, now);
-        gain.gain.linearRampToValueAtTime(0, now + STATIC.fadeOutS);
-        src.stop(now + STATIC.fadeOutS + 0.05);
+        const seconds = crossfade ? CROSSFADE.seconds : STATIC.fadeOutS;
+        try {
+          glide(gain.gain, powerCurve(gain.gain.value, 0, false), seconds);
+        } catch {
+          gain.gain.linearRampToValueAtTime(0, ctx.currentTime + seconds);
+        }
+        const end = ctx.currentTime + seconds + 0.05;
+        sources.forEach((s) => s.stop(end));
       },
     };
   } catch (err) {

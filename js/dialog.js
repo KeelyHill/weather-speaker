@@ -28,6 +28,12 @@ import { spokenTime, spokenDate, parseClock, joinList, MONTH_INDEX } from "./wor
  * @property {"greeting"|"local"|"discussion"} id
  * @property {string} text
  * @property {boolean} cache  false = never store its audio (5.3)
+ * @property {SectionMark[]} [marks]  where each forecast section starts (discussion only)
+ *
+ * @typedef {Object} SectionMark
+ * @property {number} at     character offset into the segment's text
+ * @property {string} id     SECTIONS id, or "other"
+ * @property {string} label  e.g. "Short Term"
  */
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
@@ -219,6 +225,11 @@ function speakCountyLists(body) {
   return body.replace(new RegExp(`(?:${name}-\\n?){2,}${name}`, "g"), (m) => m.split(/-\n?/).join(", "));
 }
 
+/** Section -> its name for the dial: the SECTIONS label, or its own header. */
+function sectionLabel(section) {
+  return SECTIONS.find((s) => s.id === section.id)?.label ?? speakableHeader(section.rawHeader).replace(/:$/, "");
+}
+
 /** Section -> text ready for the cleanup pipeline. */
 function sectionText(section, office) {
   let body = section.body;
@@ -407,14 +418,23 @@ export function buildDialog({ afd, grid, now, ignore }) {
     segments.push({ id: "local", text: `Locally ${grid.name.toLowerCase()}: ${cleanText(grid.detailedForecast)}`, cache: true });
   }
   if (afd && !afd.error) {
-    const parts = [introLine(afd)];
-    if (afd.headline) parts.push(cleanText(speakableHeader(afd.headline)));
+    let text = "";
+    /** @type {SectionMark[]} */
+    const marks = [];
+    const add = (part, section = null) => {
+      if (!part) return;
+      if (text) text += "\n\n";
+      if (section) marks.push({ at: text.length, id: section.id, label: sectionLabel(section) });
+      text += part;
+    };
+    add(introLine(afd));
+    if (afd.headline) add(cleanText(speakableHeader(afd.headline)));
     for (const section of afd.sections) {
       if (section.id !== "other" && ignore[section.id]) continue;
-      parts.push(cleanText(sectionText(section, afd.office)));
+      add(cleanText(sectionText(section, afd.office)), section);
     }
-    parts.push("End of forecast.");
-    segments.push({ id: "discussion", text: parts.filter(Boolean).join("\n\n"), cache: true });
+    add("End of forecast.");
+    segments.push({ id: "discussion", text, cache: true, marks });
   }
   return segments;
 }
@@ -461,6 +481,30 @@ export function chunkText(text, maxChars, level = 0) {
  */
 export function chunkDialog(segments, maxChars) {
   return segments.flatMap((segment) => chunkText(segment.text, maxChars).map((text) => ({ segment, text })));
+}
+
+/**
+ * Where each forecast section starts on the dial, 0..1 in the same units as the
+ * player's progress (characters of chunk text). Chunking trims and rejoins
+ * whitespace, so an offset into a segment is scaled to that segment's chunks.
+ * @param {Chunk[]} chunks
+ * @returns {{ at: number, id: string, label: string }[]}
+ */
+export function dialMarks(chunks) {
+  const total = chunks.reduce((n, c) => n + c.text.length, 0);
+  if (!total) return [];
+  const marks = [];
+  let before = 0;
+  for (let i = 0; i < chunks.length;) {
+    const { segment } = chunks[i];
+    let length = 0;
+    for (; i < chunks.length && chunks[i].segment === segment; i++) length += chunks[i].text.length;
+    for (const m of segment.marks ?? []) {
+      marks.push({ at: (before + (m.at / segment.text.length) * length) / total, id: m.id, label: m.label });
+    }
+    before += length;
+  }
+  return marks;
 }
 
 /**

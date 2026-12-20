@@ -133,6 +133,16 @@ export function onModelUnloaded(handler) {
 }
 
 /**
+ * The Error for a worker's { type: "error" } reply, e.g.
+ * "Piper generate failed while running the voice model on 412 phoneme ids (380 chars): WasmException: ...".
+ */
+export function workerError(errorName, { stage, step, name, message, raw, stack }) {
+  const what = `${errorName}${stage ? ` ${stage}` : ""} failed${step ? ` while ${step}` : ""}`;
+  const kind = name && name !== "Error" ? `${name}: ` : "";
+  return Object.assign(new Error(`${what}: ${kind}${message}`), { stage, step, raw, workerStack: stack });
+}
+
+/**
  * A module worker that runs a model off the main thread. Requests carry an id and the reply with
  * the same id settles the promise; "progress" and "log" messages are handled here.
  * @param {string} name   shown in console logs
@@ -169,8 +179,10 @@ function createModelWorker(name, file, { errorName = name, providerId = name, on
       if (!waiter) return;
       state.pending.delete(data.id);
       if (data.type === "error") {
-        log("worker error:", data.message, data.stack ?? "");
-        waiter.reject(new Error(`${errorName}: ${data.message}`));
+        const err = workerError(errorName, data);
+        log(`worker error: ${err.message}`, data.raw !== undefined ? `\nraw thrown value: ${data.raw}` : "",
+          `\nworker stack:\n${data.stack ?? "(none)"}`);
+        waiter.reject(err);
       } else waiter.resolve(data);
     });
     worker.addEventListener("error", (e) => {

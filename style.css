@@ -17,7 +17,7 @@
   --error-bg: #bb5555;
   --page-pad: clamp(12px, 4vw, 4rem);
 
-  --case-wood: #2d1803;
+  --case-wood: #120801;
   --case-trim: #7c6048;
   --face-edge: #1e1710;
   --grain-light: #44301e;
@@ -25,13 +25,22 @@
   --grain-line: #664522;
 
   --metal-texture: repeating-linear-gradient(#222 0, #222 4px, #333 4px, #333 8px);
-  --wood-grain: repeating-linear-gradient(90deg,
-      var(--grain-light) 0 6px, var(--grain-dark) 6px 12px, var(--grain-light) 12px 20px,
-      var(--grain-dark) 20px 30px, var(--grain-line) 30px 31px, var(--grain-light) 31px 34px,
-      var(--grain-dark) 34px 36px, var(--grain-light) 36px 39px, var(--grain-dark) 39px 46px,
-      var(--grain-light) 46px 56px, var(--grain-dark) 56px 60px, var(--grain-line) 60px 62px,
-      var(--grain-dark) 62px 70px, var(--grain-light) 70px 80px, var(--grain-dark) 80px 87px,
-      var(--grain-light) 87px 91px);
+
+  /* Wood is layered: fine fibre noise (SVG turbulence, stretched along the
+     grain) over two soft stripe patterns with different periods, so nothing
+     repeats in an obvious way. The fibres run vertically. */
+  --grain-fibres: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.05 0.004' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.09 0 0 0 0 0.05 0 0 0 0 0.02 1.7 0 0 0 -0.6'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --grain-stripes: repeating-linear-gradient(90deg,
+      var(--grain-light) 0, var(--grain-dark) 16px, var(--grain-light) 34px, var(--grain-dark) 58px,
+      var(--grain-line) 66px, var(--grain-light) 76px, var(--grain-dark) 92px, var(--grain-light) 112px,
+      var(--grain-dark) 128px, var(--grain-line) 138px, var(--grain-dark) 150px, var(--grain-light) 174px,
+      var(--grain-dark) 192px, var(--grain-light) 204px);
+  --grain-figure: repeating-linear-gradient(90deg,
+      rgb(0 0 0 / 0) 0, rgb(0 0 0 / 0.18) 50px, rgb(0 0 0 / 0) 82px, rgb(255 220 170 / 0.05) 118px, rgb(0 0 0 / 0) 149px);
+  --wood-grain: var(--grain-fibres), var(--grain-figure), var(--grain-stripes);
+  /* Varnish: one soft sheen from above, darker toward the bottom. */
+  --varnish: linear-gradient(172deg,
+      rgb(255 236 200 / 0.16) 0%, rgb(255 236 200 / 0.05) 20%, transparent 45%, transparent 80%, rgb(0 0 0 / 0.28) 100%);
 }
 
 /* ---- Page -------------------------------------------------------------- */
@@ -68,15 +77,34 @@ a:visited { color: lightblue; }
 /* ---- Radio case ------------------------------------------------------- */
 .radio-case {
   --u: min(10px, calc(100cqi / 75));
+  --trim: calc(0.4 * var(--u));
+  position: relative; /* for the feet; no z-index, so the antenna stays behind */
   width: calc(75 * var(--u));
   margin: calc(5 * var(--u)) auto 0;
-  background: var(--case-wood);
-  border: calc(0.4 * var(--u)) solid var(--case-trim);
+  background: var(--varnish), var(--case-wood);
+  border: var(--trim) solid var(--case-trim);
   border-radius: calc(3 * var(--u));
-  box-shadow: 0 0 calc(20 * var(--u)) rgb(255 255 255 / 0.3);
+  box-shadow:
+    inset 0 calc(0.3 * var(--u)) calc(0.4 * var(--u)) rgb(255 225 180 / 0.14),
+    inset 0 calc(-0.4 * var(--u)) calc(0.8 * var(--u)) rgb(0 0 0 / 0.55),
+    0 0 calc(20 * var(--u)) rgb(255 255 255 / 0.3);
   font-size: calc(1.6 * var(--u));
   box-sizing: border-box;
 }
+
+/* Rubber feet, standing on the shelf. */
+.radio-case::before, .radio-case::after {
+  content: "";
+  position: absolute;
+  top: calc(100% + var(--trim));
+  width: calc(7 * var(--u));
+  height: calc(1.4 * var(--u));
+  background: linear-gradient(to bottom, #2a2a2a, #0d0d0d 60%, #050505);
+  clip-path: polygon(0 0, 100% 0, 82% 100%, 18% 100%); /* trapezoid, narrower on the shelf */
+}
+
+.radio-case::before { left: calc(9 * var(--u)); }
+.radio-case::after { right: calc(9 * var(--u)); }
 
 .radio {
   position: relative;
@@ -84,14 +112,53 @@ a:visited { color: lightblue; }
   padding: calc(3 * var(--u));
   border: calc(0.5 * var(--u)) solid var(--face-edge);
   border-radius: calc(3 * var(--u));
-  box-shadow: inset 0 0 3px var(--face-edge);
-  background: var(--wood-grain);
+  /* Bevel: lit edge top-left, shaded edge bottom-right. */
+  box-shadow:
+    inset calc(0.3 * var(--u)) calc(0.3 * var(--u)) calc(0.5 * var(--u)) rgb(255 225 180 / 0.2),
+    inset calc(-0.3 * var(--u)) calc(-0.4 * var(--u)) calc(0.7 * var(--u)) rgb(0 0 0 / 0.55),
+    inset 0 0 3px var(--face-edge);
+  background: var(--varnish), var(--wood-grain);
 }
 
+/* The shelf: a floating shelf a little wider than the radio. Its top recedes
+   in perspective (::before), then the front edge with a thin black line on top; ::after is the shadow
+   where the case meets it. It tucks up under the case, so the feet stand on
+   the top. z-index -1 keeps it under the feet. On narrow screens it runs out
+   into the page padding. */
 .radio-platform {
-  height: calc(min(10px, 100cqi / 75) * 15); /* 15 --u (--u is only set inside .radio-case) */
-  background: #111;
-  border-radius: 1em;
+  --u: min(10px, calc(100cqi / 75)); /* same unit as the radio */
+  --top: calc(5 * var(--u));
+  --edge: calc(10 * var(--u));
+  position: relative;
+  z-index: -1; /* under the feet */
+  width: min(calc(87 * var(--u)), 100% + 2 * var(--page-pad));
+  height: calc(var(--top) + var(--edge));
+  margin-top: calc(-2.4 * var(--u));
+  left: 50%; translate: -50%;
+  border-radius: 0 0 calc(0.4 * var(--u)) calc(0.4 * var(--u));
+  background:
+    linear-gradient(#000 0 calc(0.2 * var(--u)), transparent 0) 0 var(--top) / 100% var(--edge) no-repeat,
+    linear-gradient(#1a1009, #0b0603) 0 var(--top) / 100% var(--edge) no-repeat;
+  box-shadow: 0 calc(2 * var(--u)) calc(3 * var(--u)) calc(-1 * var(--u)) rgb(0 0 0 / 0.9);
+}
+
+.radio-platform::before { /* top surface, in perspective */
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--top);
+  background: linear-gradient(#080402, #160e07);
+  clip-path: polygon(calc(2.5 * var(--u)) 0, calc(100% - 2.5 * var(--u)) 0, 100% 100%, 0 100%);
+}
+
+.radio-platform::after { /* soft shadow where the case meets the shelf */
+  content: "";
+  position: absolute;
+  left: 50%; translate: -50%;
+  width: calc(75 * var(--u));
+  top: calc(1.6 * var(--u));
+  height: calc(2.6 * var(--u));
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.95), rgb(0 0 0 / 0.5) 60%, transparent);
 }
 
 /* ---- Antenna ----------------------------------------------------------- */
@@ -131,10 +198,10 @@ a:visited { color: lightblue; }
   justify-content: space-between;
   align-items: start;
   gap: calc(1.5 * var(--u));
-  padding: calc(1.9 * var(--u)) 0;
+  padding: calc(1.6 * var(--u)) 0;
 }
 
-.radio-top { align-items: center; }
+.radio-top { position: relative; align-items: center; } /* anchors the locate hint */
 
 .dial {
   display: flex;
@@ -194,7 +261,9 @@ a:visited { color: lightblue; }
   font-weight: inherit;
   color: inherit;
   background: none;
-  padding: calc(0.4 * var(--u)) calc(0.6 * var(--u));
+  /* One fixed height for every box, so the smaller grid x/y match the office box. */
+  height: calc(3.8 * var(--u));
+  padding: 0 calc(0.6 * var(--u));
   border: 2px solid #555;
   border-radius: calc(0.8 * var(--u));
   box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.3), 0 2px 4px rgb(0 0 0 / 0.5);
@@ -230,43 +299,103 @@ a:visited { color: lightblue; }
 
 .needle[data-mode="dance"] { animation: needle-dance 6s ease-in-out infinite; }
 
+/* Section marks: a short tick at the top and bottom edge where each forecast
+   section starts, so the needle passes "stations" as it reads. Same 2px width
+   and left % as the needle, so it lines up exactly when it gets there. */
+.dial-marks { position: absolute; inset: 0; pointer-events: none; }
+.dial-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: linear-gradient(to bottom,
+    var(--amber) 0 4px, transparent 4px calc(100% - 4px), var(--amber) calc(100% - 4px) 100%);
+  opacity: 0.45;
+}
+
 /* ---- Bulbs: one class, state in data-state ---------------------------- */
+/* Incandescent lamps. --heat (0 cold, 1 lit) is set by the state and eases:
+   the filament warms in a blink and cools off more slowly. --flick is the
+   animated part (flicker, busy blink) so it never fights the warm-up.
+   Every lit colour (glass, filament, glow) is mixed from --lamp by --glow. */
+@property --heat { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --flick { syntax: "<number>"; inherits: true; initial-value: 1; }
+
 @keyframes flicker {
-  0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% { opacity: 1; }
-  20%, 24%, 55% { opacity: 0.8; }
+  0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% { --flick: 1; }
+  20%, 24%, 55% { --flick: 0.8; }
 }
 
 @keyframes blink {
-  0%, 100% { background-color: var(--amber); }
-  50% { background-color: #333; }
+  0%, 100% { --flick: 1; }
+  50% { --flick: 0.12; }
 }
 
 .bulb {
-  --size: calc(3 * var(--u));
+  --size: calc(4.5 * var(--u));
+  --lamp: var(--amber);
+  --hot: color-mix(in srgb, var(--lamp) 55%, #fff6d8);
+  --glow: calc(var(--heat) * var(--flick));
+  --lit: calc(var(--glow) * 100%);
+  --cold-core: #3b2c1c;
+  --cold-edge: #160f08;
+  --glass-fill: radial-gradient(circle at 50% 58%,
+      color-mix(in srgb, var(--hot) var(--lit), var(--cold-core)) 0,
+      color-mix(in srgb, var(--lamp) var(--lit), var(--cold-edge)) 70%,
+      color-mix(in srgb, color-mix(in srgb, var(--lamp) 80%, #000) var(--lit), #0b0704) 100%);
+  position: relative;
   flex: none;
   width: var(--size);
   height: var(--size);
   box-sizing: border-box;
-  background: #333;
-  border-radius: 50% 50% 45% 45%;
-  border: calc(0.4 * var(--u)) solid #222;
-  box-shadow: inset 0 0 calc(1 * var(--u)) #000;
-  transition: background 0.3s, box-shadow 0.3s;
+  background: var(--glass-fill);
+  border-radius: 50%;
+  border: calc(var(--size) / 7.5) solid #222; /* socket ring */
+  box-shadow:
+    0 0 calc(2 * var(--u)) color-mix(in srgb, var(--lamp) var(--lit), transparent),
+    0 0 calc(6 * var(--u)) color-mix(in srgb, var(--lamp) calc(var(--glow) * 85%), transparent),
+    inset 0 0 calc(0.6 * var(--u)) rgb(0 0 0 / 0.6);
+  transition: --heat 0.9s cubic-bezier(0.3, 0.7, 0.4, 1); /* cool-down */
 }
 
-.bulb[data-state="busy"] { background: var(--amber); animation: blink 0.4s infinite; }
-
-.bulb[data-state="on"] {
-  background: var(--amber);
-  box-shadow: 0 0 calc(2 * var(--u)) var(--amber-glow), 0 0 calc(6 * var(--u)) var(--amber-glow), inset 0 0 5px #222;
-  animation: flicker 10s infinite ease-in-out;
+/* Dim filament: a small coil arc, a dull wire when cold, white-hot when lit */
+.bulb::before {
+  content: "";
+  position: absolute;
+  left: 30%;
+  top: 40%;
+  width: 40%;
+  height: 26%;
+  box-sizing: border-box;
+  border: max(1px, calc(0.16 * var(--u))) solid transparent;
+  border-bottom-color: color-mix(in srgb, #fffbe8 var(--lit), #6a4a2c);
+  border-radius: 0 0 50% 50%;
+  filter: drop-shadow(0 0 calc(var(--glow) * 0.5 * var(--u)) #fff4c4);
+  pointer-events: none;
 }
 
-.bulb[data-state="fault"] {
-  background: var(--fault);
-  box-shadow: 0 0 calc(2 * var(--u)) var(--fault), 0 0 calc(6 * var(--u)) var(--fault), inset 0 0 5px #222;
-  animation: flicker 10s infinite ease-in-out;
+/* Glass highlight: a small window reflection, top left */
+.bulb::after {
+  content: "";
+  position: absolute;
+  left: 18%;
+  top: 12%;
+  width: 34%;
+  height: 22%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 50%, rgb(255 255 255 / 0.7), rgb(255 255 255 / 0) 70%);
+  transform: rotate(-30deg);
+  pointer-events: none;
 }
+
+.bulb:is([data-state="busy"], [data-state="on"], [data-state="fault"]) {
+  --heat: 1;
+  transition: --heat 0.25s ease-in; /* warm-up */
+}
+
+.bulb[data-state="busy"] { animation: blink 0.4s infinite; }
+.bulb[data-state="on"] { animation: flicker 10s infinite ease-in-out; }
+.bulb[data-state="fault"] { --lamp: var(--fault); animation: flicker 10s infinite ease-in-out; }
 
 /* ---- Voice selector --------------------------------------------------- */
 .voice-selector {
@@ -338,9 +467,9 @@ a:visited { color: lightblue; }
 .voice-option input:checked + .voice-label { color: #222; text-shadow: none; }
 
 .voice-option .bulb {
-  --size: calc(2.4 * var(--u));
+  --size: calc(3.6 * var(--u));
   position: absolute;
-  bottom: calc(-5 * var(--u));
+  bottom: calc(-5.4 * var(--u));
 }
 
 /* ---- Keys -------------------------------------------------------------- */
@@ -364,11 +493,68 @@ a:visited { color: lightblue; }
 }
 
 .key svg { width: 100%; height: 100%; }
-.key:hover { transform: translateY(calc(0.2 * var(--u))); box-shadow: 0 calc(1 * var(--u)) 0 black; }
-.key:active { transform: translateY(calc(0.5 * var(--u))); box-shadow: 0 calc(0.7 * var(--u)) 0 black; }
+/* Touch screens keep :hover on the last tapped element, which left Stop and Locate looking stuck down. */
+@media (hover: hover) {
+  .key:hover { transform: translateY(calc(0.2 * var(--u))); box-shadow: 0 calc(1 * var(--u)) 0 black; }
+}
+.key:active, .key.is-tapped { transform: translateY(calc(0.5 * var(--u))); box-shadow: 0 calc(0.7 * var(--u)) 0 black; }
 .key[aria-pressed="true"] {
   transform: translateY(calc(0.5 * var(--u)));
   box-shadow: 0 calc(0.7 * var(--u)) 0 black, 0 calc(0.7 * var(--u)) calc(2.5 * var(--u)) var(--amber);
+}
+
+/* ---- Locate hint (new users) ------------------------------------------ */
+/* A big amber arrow from below-right, its tip at the Locate key's corner.
+   Anchored to .radio-top, whose left edge is the key; clicks pass through. */
+@keyframes locate-hint-in { from { opacity: 0; } }
+@keyframes locate-hint-nudge {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(calc(-1 * var(--u)), calc(-1 * var(--u))); }
+}
+
+.locate-hint {
+  --size: calc(22 * var(--u));
+  position: absolute;
+  z-index: 5;
+  left: calc(5.6 * var(--u)); /* tip just past the key's right edge (6.5u) */
+  top: calc(50% + 2.4 * var(--u)); /* and just below its bottom */
+  width: var(--size);
+  pointer-events: none;
+  animation: locate-hint-in 0.5s ease-out, locate-hint-nudge 1.2s ease-in-out 0.5s infinite;
+}
+
+.locate-hint[hidden] { display: none; }
+
+.locate-hint-arrow {
+  display: block;
+  width: var(--size);
+  height: var(--size);
+  overflow: visible;
+  fill: var(--amber);
+  stroke: var(--face-edge);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 calc(0.5 * var(--u)) calc(0.3 * var(--u)) rgb(0 0 0 / 0.8))
+    drop-shadow(0 0 calc(1.5 * var(--u)) rgb(249 199 27 / 0.45));
+}
+
+.locate-hint-label {
+  position: absolute;
+  top: calc(0.8 * var(--size));
+  left: calc(0.55 * var(--size));
+  white-space: nowrap;
+  margin: 0;
+  padding: calc(0.6 * var(--u)) calc(1 * var(--u));
+  font-size: calc(2.2 * var(--u));
+  color: var(--amber);
+  background: #111;
+  border: 2px solid var(--case-trim);
+  border-radius: calc(0.8 * var(--u));
+  box-shadow: 0 calc(0.5 * var(--u)) calc(1 * var(--u)) rgb(0 0 0 / 0.8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .locate-hint { animation: locate-hint-in 0.5s ease-out; }
 }
 
 /* ---- Speaker and lettering -------------------------------------------- */
@@ -379,7 +565,7 @@ a:visited { color: lightblue; }
   flex-direction: column;
   align-items: center;
   font-family: Monoton, sans-serif;
-  font-size: calc(5.12 * var(--u));
+  font-size: calc(6.656 * var(--u));
   color: var(--text-bright);
   text-shadow: 0 4px 1px black;
 }
@@ -388,19 +574,38 @@ a:visited { color: lightblue; }
 
 .radio-speaker {
   --cone: 1;
-  width: calc(40 * var(--u));
-  height: calc(40 * var(--u));
-  margin: calc(2 * var(--u)) auto 0;
+  width: calc(36.5 * var(--u));
+  height: calc(36.5 * var(--u));
+  margin: calc(1 * var(--u)) auto 0;
+  position: relative;
+  overflow: hidden;
   border: calc(0.8 * var(--u)) solid #111;
   border-radius: 50%;
-  background:
-    radial-gradient(#222 10%, transparent 16%) 0 0 / 20px 20px,
-    radial-gradient(#222 10%, transparent 16%) 10px 10px / 20px 20px,
-    radial-gradient(#222 10%, transparent 16%) 0 0 / 8px 8px,
-    #111;
+  background: #0b0806;
+}
+
+/* The cone behind the grille. Only it moves: main.js sets --cone from the
+   voice's bass (1 at rest, up to ~1.06); this scales that a little. */
+.radio-speaker::before {
+  content: "";
+  position: absolute;
+  inset: 12%; /* a deep dark ring between the cone and the rim */
+  border-radius: 50%;
+  background: radial-gradient(circle,
+      #3a3734 0 10%, #1a1816 13%, #2e2b29 16%, #232120 40%, #1a1816 66%, #100f0e 74%,
+      #2a2826 78%, #1a1816 82%, #0b0b0b 90%);
+  transform: scale(calc(1 + (var(--cone) - 1) * 1.2));
+}
+
+/* Perforated metal grille in front of the cone: the old dot pattern,
+   now as holes the cone shows through, with the old edge shading. */
+.radio-speaker::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side, transparent 55%, #111 75%) 0 0 / 7px 7px;
   box-shadow: inset 9px 9px 15px rgb(255 255 255 / 0.1), inset -9px -9px 15px rgb(0 0 0 / 0.5);
-  transform: scale(var(--cone));
-  transition: transform 0.1s ease-in-out;
 }
 
 /* ---- Phones: stacked controls, keys stay >= 44px ---------------------- */
@@ -411,11 +616,13 @@ a:visited { color: lightblue; }
   .radio-controls { flex-direction: column; align-items: center; }
   .voice-selector { width: 100%; }
   .dial { flex-direction: column; align-items: start; gap: calc(0.5 * var(--u)); }
-  .radio-speaker { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
-  .logo-text { font-size: calc(4 * var(--u)); }
+  .radio-speaker { width: calc(25 * var(--u)); height: calc(25 * var(--u)); }
+  .logo-text { font-size: calc(5.2 * var(--u)); }
   .logo-text-spaced { gap: calc(3 * var(--u)); }
   .antenna { top: calc(-2 * var(--u)); width: calc(44 * var(--u)); } /* tucked into the case top */
-  .radio-platform { height: 60px; }
+  .radio-platform { --u: min(10px, calc(100cqi / 50)); }
+  .locate-hint { --size: calc(20 * var(--u)); }
+  .locate-hint-label { left: calc(0.45 * var(--size)); width: calc(20 * var(--u)); white-space: normal; font-size: calc(2.4 * var(--u)); }
 }
 
 /* ---- Error box (failures only) ---------------------------------------- */
@@ -515,6 +722,9 @@ a:visited { color: lightblue; }
 
 .section-toggles { columns: 14rem auto; column-gap: 1.5rem; }
 .section-toggles .special-toggle { font-style: italic; }
+
+/* Plain checkboxes, tinted to match the radio's trim. */
+.settings input[type="checkbox"] { accent-color: var(--case-trim); color-scheme: dark; }
 
 /* ---- Debug view -------------------------------------------------------- */
 .text-section { display: flex; gap: 0.6rem; max-height: 250px; }

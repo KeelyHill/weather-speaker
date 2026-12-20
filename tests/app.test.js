@@ -2,7 +2,8 @@
 // and the crash log. dialog.test.js imports this file and passes in its runner, so they run
 // together at /tests/ (and under tools/run-tests-node.mjs).
 
-import { PROVIDERS } from "../js/voices.js";
+import { PROVIDERS, workerError } from "../js/voices.js";
+import { toError, atStep, describe, errorReply } from "../js/worker-shared.js";
 import { loadSettings, saveSettings, resetSettings } from "../js/storage.js";
 
 /** A localStorage stand-in. */
@@ -207,6 +208,32 @@ export function appTests({ test, assert, eq, includes }) {
   });
 
   // ---------------------------------------------------------- crash log
+  test("worker errors say what failed, even when WASM throws a bare number", async () => {
+    const wasm = toError(1076543210);
+    eq(wasm.name, "WasmException");
+    includes(wasm.message, "1076543210");
+    includes(wasm.message, "out of memory");
+    eq(toError({ name: "ExitStatus", message: "Program terminated with exit(1)" }).name, "ExitStatus");
+    const plain = new Error("x");
+    eq(toError(plain), plain);
+
+    let caught;
+    try {
+      await atStep("outer", () => atStep("running the voice model on 9 phoneme ids", () => { throw 1076543210; }));
+    } catch (err) {
+      caught = err;
+    }
+    eq(caught.step, "running the voice model on 9 phoneme ids", "the innermost step wins");
+    includes(describe(caught), "WasmException while running the voice model");
+
+    const reply = errorReply(7, caught, "generate");
+    eq(JSON.stringify([reply.id, reply.type, reply.stage, reply.raw]), JSON.stringify([7, "error", "generate", 1076543210]));
+    const err = workerError("Piper", reply);
+    assert(err.message.startsWith("Piper generate failed while running the voice model on 9 phoneme ids: WasmException: "),
+      err.message);
+    eq(workerError("Piper", { stage: "load", name: "Error", message: "boom" }).message, "Piper load failed: boom");
+  });
+
   test("crash log keeps the last visit's lines and flags a crash", async () => {
     const storage = memoryStorage();
     let listeners = [];

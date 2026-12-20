@@ -7,7 +7,7 @@ import { PROVIDERS, onModelUnloaded } from "./voices.js";
 import { createPlayer, cachedClip } from "./player.js";
 import * as nowPlaying from "./nowplaying.js";
 import { fetchLatestAfd, fetchGridForecast, fetchPoint } from "./nws.js";
-import { parseAfd, buildDialog, chunkDialog, defaultIgnore } from "./dialog.js";
+import { parseAfd, buildDialog, chunkDialog, dialMarks, defaultIgnore } from "./dialog.js";
 import { SECTIONS } from "./rules.data.js";
 import {
   loadSettings, saveSettings, resetSettings, readLocationParams, writeLocationParams,
@@ -17,6 +17,7 @@ import {
 const $ = (id) => document.getElementById(id);
 const els = {
   locateKey: $("locate-key"),
+  locateHint: $("locate-hint"),
   playKey: $("play-key"),
   pauseKey: $("pause-key"),
   stopKey: $("stop-key"),
@@ -24,6 +25,7 @@ const els = {
   gridX: $("grid-x"),
   gridY: $("grid-y"),
   needle: $("needle"),
+  dialMarks: $("dial-marks"),
   tuneBulb: $("tune-bulb"),
   voiceSelector: $("voice-selector"),
   speaker: $("speaker"),
@@ -42,7 +44,6 @@ const els = {
 };
 
 const CACHE = { key: audioCacheKey, get: cacheGet, put: cachePut };
-const STATIC_AFTER_VOICE_MS = 1000; // static fades once the voice has played ~1 s
 const DEFAULT_VOICE = "piper"; // slider position until the user picks one
 
 const settings = loadSettings();
@@ -62,7 +63,6 @@ const app = {
   bulbs: new Map(), // provider id -> bulb element
   panels: new Map(), // provider id -> { status, button, progress, generation, generationLabel, selects }
   staticSound: null,
-  staticTimer: 0,
   coneFrame: 0,
   lastState: "idle",
   pausedBySystem: false, // the system (not the pause key) paused playback; see onStateChange below
@@ -93,6 +93,15 @@ function setKeys(next, { press = false } = {}) {
     changed = true;
   }
   if (changed) audio.playClick();
+}
+
+const TAP_MS = 150; // a quick click is shorter than the CSS travel, so momentary keys hold down this long
+
+/** Momentary keys (stop, locate): dip down, then spring back up. */
+function tapKey(el) {
+  clearTimeout(el.tapTimer);
+  el.classList.add("is-tapped");
+  el.tapTimer = setTimeout(() => el.classList.remove("is-tapped"), TAP_MS);
 }
 
 function showError(message) {
@@ -345,6 +354,19 @@ function renderChunks(chunks) {
   els.ttsChunks.textContent = chunks
     .map((c, i) => `#${i + 1} [${c.segment.id}, ${c.text.length} chars]\n${c.text}`)
     .join("\n\n");
+  renderDialMarks(chunks);
+}
+
+/** Small ticks on the dial where each forecast section starts; the needle passes them as it reads. */
+function renderDialMarks(chunks) {
+  els.dialMarks.replaceChildren(...dialMarks(chunks).map((m) => {
+    const tick = document.createElement("span");
+    tick.className = "dial-mark";
+    tick.dataset.section = m.id;
+    tick.title = m.label;
+    tick.style.left = `${(m.at * 100).toFixed(2)}%`;
+    return tick;
+  }));
 }
 
 /** Fetches the AFD (and grid forecast if x,y). Sets the tune-in bulb. Throws on failure. */
@@ -416,6 +438,7 @@ async function onLocate() {
     return;
   }
   setKeys({}, { press: true }); // momentary: clicks, doesn't stay down
+  tapKey(els.locateKey);
   setBulb(els.tuneBulb, "busy", "Forecast: finding your location...");
   try {
     const position = await new Promise((resolve, reject) =>
@@ -433,14 +456,34 @@ async function onLocate() {
   }
 }
 
+const LOCATE_HINT_MS = 3000; // new users: point at Locate if the office is still empty after this
+
+/** Show the big arrow at the Locate key if no office is set soon after load. */
+function setupLocateHint() {
+  const hide = () => {
+    clearTimeout(timer);
+    els.locateHint.hidden = true;
+  };
+  const timer = setTimeout(() => {
+    if (!els.office.value.trim()) els.locateHint.hidden = false;
+  }, LOCATE_HINT_MS);
+  els.locateKey.addEventListener("click", hide, { once: true });
+  els.office.addEventListener("input", () => { if (els.office.value.trim()) hide(); });
+}
+
 // ------------------------------------------------------------- transport
 
 const player = createPlayer({ onChange: renderTransport });
 
+const CONE = { attack: 0.75, release: 0.23, maxScale: 0.06 }; // per-frame easing toward the bass level
+
 function startCone() {
   if (app.coneFrame) return;
+  let level = 0;
   const tick = () => {
-    els.speaker.style.setProperty("--cone", (1 + audio.voiceLevel() * 0.06).toFixed(3));
+    const target = audio.bassLevel();
+    level += (target - level) * (target > level ? CONE.attack : CONE.release);
+    els.speaker.style.setProperty("--cone", (1 + level * CONE.maxScale).toFixed(3));
     app.coneFrame = requestAnimationFrame(tick);
   };
   app.coneFrame = requestAnimationFrame(tick);
@@ -453,8 +496,6 @@ function stopCone() {
 }
 
 function stopStatic() {
-  clearTimeout(app.staticTimer);
-  app.staticTimer = 0;
   app.staticSound?.stop();
   app.staticSound = null;
 }
@@ -471,8 +512,12 @@ function renderTransport(snap) {
   els.needle.style.setProperty("--progress", `${(snap.progress * 100).toFixed(2)}%`);
 
   if (state === "tuning" && previous !== "tuning" && settings.loadingStatic) app.staticSound ??= audio.startStatic();
-  if (state === "playing" && app.staticSound && !app.staticTimer) {
-    app.staticTimer = setTimeout(stopStatic, STATIC_AFTER_VOICE_MS);
+  if (state === "playing" && app.staticSound) {
+    // Crossfade: the static sinks as the voice rises (Classic can't be faded,
+    // so for it the static just fades under it).
+    if (snap.analysable) audio.fadeInVoice();
+    app.staticSound.stop({ crossfade: true });
+    app.staticSound = null;
   }
   if (state === "idle" || state === "error") {
     stopStatic();
@@ -535,6 +580,7 @@ function onStop() {
   audio.unlock();
   app.pausedBySystem = false;
   setKeys({ play: false, pause: false }, { press: true });
+  tapKey(els.stopKey);
   app.fetchController?.abort();
   player.stop();
 }
@@ -579,7 +625,7 @@ function buildVoiceSelector() {
     input.value = p.id;
     input.setAttribute("aria-label", providerName(p));
     const label = option.querySelector(".voice-label");
-    label.append(p.label[0], document.createElement("br"), p.label[1]);
+    label.append(p.label[0]); // just the name; aria-label above still says "… Voice"
     const bulb = option.querySelector(".bulb");
     setBulb(bulb, "off", `${providerName(p)}: not checked`);
     app.bulbs.set(p.id, bulb);
@@ -715,7 +761,9 @@ function init() {
   });
   els.resetSettings.addEventListener("click", () => {
     resetSettings();
-    window.location.reload(); // loadSettings() and the voice panels fill in the defaults again
+    // Reload without the query (office, x, y) so nothing from before carries over.
+    // loadSettings() and the voice panels fill in the defaults again.
+    window.location.replace(window.location.pathname);
   });
   els.shareCrashlog.addEventListener("click", shareCrashLog);
   for (const p of PROVIDERS) if (p.id !== settings.voice) checkProvider(p);
@@ -745,6 +793,7 @@ function init() {
   els.gridX.value = location.x;
   els.gridY.value = location.y;
   if (location.office) refreshForecast(); // fetch, never autoplay (6.3)
+  setupLocateHint();
 
   pruneCache();
 }

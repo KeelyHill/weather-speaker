@@ -3,9 +3,10 @@
 // Messages out:
 //   { type: "progress", loaded, total }  { type: "log", message }
 //   { id, type: "ready", voices, device, dtype }
-//   { id, type: "audio", samples, samplingRate }  { id, type: "error", message, stack }
+//   { id, type: "audio", samples, samplingRate }
+//   { id, type: "error", stage, step, name, message, raw, stack } (see errorReply in worker-shared.js)
 
-import { log, describe, withStack, createQueue, postProgress, logUncaughtErrors } from "./worker-shared.js";
+import { log, describe, withStack, errorReply, createQueue, postProgress, logUncaughtErrors } from "./worker-shared.js";
 
 const KOKORO_MODULE = "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js";
 
@@ -112,6 +113,6 @@ self.addEventListener("message", async ({ data }) => {
       postMessage({ id, type: "audio", samples: audio.audio, samplingRate: audio.sampling_rate }, [audio.audio.buffer]);
     }
   } catch (err) {
-    postMessage({ id, type: "error", message: err?.message ?? String(err), stack: err?.stack });
+    postMessage(errorReply(id, err, type));
   }
 });

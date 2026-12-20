@@ -35,7 +35,7 @@ export const SECTIONS = [
   { id: "coastal", label: "Beaches & Coastal", match: ["BEACHES", "BEACH FORECAST", "TIDES/COASTAL FLOODING", "COASTAL FLOODING"], defaultIgnore: false, spec: "not in spec", note: "" },
   { id: "fireWeather", label: "Fire Weather", match: ["FIRE WEATHER"], defaultIgnore: false, spec: "NWSI 10-503 §2.5.1", note: "" },
   { id: "hydrology", label: "Hydrology", match: ["HYDROLOGY"], defaultIgnore: false, spec: "NWSI 10-503 §2.5.1", note: "" },
-  { id: "climate", label: "Climate", match: ["CLIMATE"], defaultIgnore: false, spec: "NWSI 10-503 §2.5.1", note: "" },
+  { id: "climate", label: "Climate", match: ["CLIMATE"], defaultIgnore: true, spec: "NWSI 10-503 §2.5.1", note: "" },
   { id: "airQuality", label: "Air Quality", match: ["AIR QUALITY ISSUES"], defaultIgnore: false, spec: "not in spec", note: "" },
   { id: "avalanche", label: "Avalanche", match: ["AVALANCHE"], defaultIgnore: false, spec: "not in spec", note: "" },
   { id: "spotter", label: "Spotter / Skywarn", match: ["SPOTTER INFORMATION STATEMENT", "SKYWARN"], defaultIgnore: true, spec: "not in spec", note: "usually boilerplate" },

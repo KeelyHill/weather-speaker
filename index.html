@@ -36,6 +36,7 @@
               <a class="label-plate help-link" href="https://upload.wikimedia.org/wikipedia/commons/0/05/NWS_Weather_Forecast_Offices.svg"
                 target="_blank" rel="noopener" title="Map of National Weather Service offices">Office:</a>
               <div class="radio-screen">
+                <div class="dial-marks" id="dial-marks" aria-hidden="true"></div>
                 <div class="needle" id="needle"></div>
                 <div class="screen-text">
                   <input type="text" id="office" class="screen-input office-input" maxlength="3" placeholder="xxx"
@@ -52,6 +53,14 @@
             </div>
 
             <div class="bulb" id="tune-bulb" data-state="off" role="img" aria-label="Forecast: not loaded" title="Forecast: not loaded"></div>
+
+            <!-- New users: main.js shows this 3 s after load if no office is set; hidden once one is or Locate is pressed. -->
+            <div class="locate-hint" id="locate-hint" aria-hidden="true" hidden>
+              <svg class="locate-hint-arrow" viewBox="0 0 102 102">
+                <polygon transform="translate(8 8) rotate(45)" points="0,0 34,-26 34,-11 110,-11 110,11 34,11 34,26" />
+              </svg>
+              <p class="locate-hint-label">Press to find your office</p>
+            </div>
           </div>
 
           <div class="radio-line radio-controls">
@@ -103,10 +112,10 @@
               Play static noise while the voice is generating
             </label>
             <p>
-              <button type="button" class="panel-button" id="reset-settings">Reset all settings to default</button>
+              <button type="button" class="panel-button" id="reset-settings"><span aria-hidden="true">⌫</span> Reset all settings to default</button>
             </p>
             <p>
-              <button type="button" class="panel-button" id="share-crashlog">Share diagnostic log</button>
+              <button type="button" class="panel-button" id="share-crashlog"><span aria-hidden="true">✉︎</span> Share diagnostic log</button>
             </p>
           </fieldset>
         </section>
