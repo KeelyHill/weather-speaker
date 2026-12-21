@@ -40,7 +40,7 @@ export const SECTIONS = [
   { id: "avalanche", label: "Avalanche", match: ["AVALANCHE"], defaultIgnore: false, spec: "not in spec", note: "" },
   { id: "spotter", label: "Spotter / Skywarn", match: ["SPOTTER INFORMATION STATEMENT", "SKYWARN"], defaultIgnore: true, spec: "not in spec", note: "usually boilerplate" },
   { id: "preliminaryPoint", label: "Preliminary Point Temps/PoPs", match: ["PRELIMINARY POINT TEMPS/POPS", "PRELIMINARY POINT TEMP/POPS"], defaultIgnore: true, spec: "NWSI 10-503 §2.5.1", note: "a number table" },
-  { id: "watches", label: "Watches/Warnings/Advisories", match: ["WATCHES/WARNINGS/ADVISORIES"], defaultIgnore: false, spec: "NWSI 10-503 §2.5.2", note: "header is {OFC} WATCHES/WARNINGS/ADVISORIES" },
+  { id: "watches", label: "Watches/Warnings/Advisories", match: ["WATCHES/WARNINGS/ADVISORIES"], defaultIgnore: true, spec: "NWSI 10-503 §2.5.2", note: "header is {OFC} WATCHES/WARNINGS/ADVISORIES" },
 ];
 
 // Acronyms — case-sensitive, whole word. The value is exactly what gets spoken.

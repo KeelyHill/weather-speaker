@@ -230,11 +230,18 @@ test("hard wraps unwrap, bullets become sentences", () => {
     "Outlook:\n\nDry today!\n\nSnow tonight.\n\nThen cold.");
 });
 
+test("watches block is off by default", () => {
+  excludes(textOf("ABQ").toLowerCase(), "watches, warnings, and advisories:");
+});
+
 test("watches block drops zone codes, speaks states", () => {
-  const out = textOf("SGF");
+  // Off by default, so turn it on for this check.
+  const withWatches = (office) => buildDialog({ afd: golden(parsed, office).afd, grid: null, now: NOW,
+    ignore: { ...defaultIgnore(), watches: false } }).map((s) => s.text).join("\n\n");
+  const out = withWatches("SGF");
   includes(out, "Kansas: Wind Advisory until six PM this evening.");
   excludes(out, "KSZ");
-  includes(textOf("ABQ").toLowerCase(), "watches, warnings, and advisories:");
+  includes(withWatches("ABQ").toLowerCase(), "watches, warnings, and advisories:");
 });
 
 // ------------------------------------------------------------- chunking
