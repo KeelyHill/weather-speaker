@@ -4,7 +4,9 @@ https://keelyhill.com/weather/
 
 # Serve
 
+```
 python3 tools/serve.py --cert .tmp/cert.pem --key .tmp/key.pem
+```
 
 # Tests
 
