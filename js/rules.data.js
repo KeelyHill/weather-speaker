@@ -32,7 +32,7 @@ export const SECTIONS = [
   { id: "longTerm", label: "Long Term", match: ["LONG TERM"], defaultIgnore: false, spec: "NWSI 10-503 §2.5.1", note: "" },
   { id: "aviation", label: "Aviation", match: ["AVIATION"], defaultIgnore: true, spec: "NWSI 10-503 §2.5.1", note: "" },
   { id: "marine", label: "Marine", match: ["MARINE", "MARINE/SURF"], defaultIgnore: false, spec: "NWSI 10-503 §2.5.1", note: "" },
-  { id: "coastal", label: "Beaches & Coastal", match: ["BEACHES", "BEACH FORECAST", "TIDES/COASTAL FLOODING", "COASTAL FLOODING"], defaultIgnore: false, spec: "not in spec", note: "" },
+  { id: "coastal", label: "Beaches & Coastal", match: ["BEACHES", "BEACH FORECAST", "BEACH HAZARDS", "TIDES/COASTAL FLOODING", "COASTAL FLOODING"], defaultIgnore: false, spec: "not in spec", note: "" },
   { id: "fireWeather", label: "Fire Weather", match: ["FIRE WEATHER"], defaultIgnore: false, spec: "NWSI 10-503 §2.5.1", note: "" },
   { id: "hydrology", label: "Hydrology", match: ["HYDROLOGY"], defaultIgnore: false, spec: "NWSI 10-503 §2.5.1", note: "" },
   { id: "climate", label: "Climate", match: ["CLIMATE"], defaultIgnore: true, spec: "NWSI 10-503 §2.5.1", note: "" },
