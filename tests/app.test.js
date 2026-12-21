@@ -207,6 +207,15 @@ export function appTests({ test, assert, eq, includes }) {
     });
   });
 
+  test("ElevenLabs estimates credits for the text it would be sent", () => {
+    const eleven = PROVIDERS.find((p) => p.id === "elevenlabs");
+    // 1,801 characters at 0.5 credits each is 900.5, rounded up to 1,000; 1,801 / 900 a minute is ~2 min.
+    eq(eleven.estimate(["a".repeat(1000), "b".repeat(801)]),
+      "This forecast: ~1,000 credits (~2 min)");
+    eq(eleven.estimate(["a".repeat(5099)]), "This forecast: ~2,600 credits (~6 min)");
+    eq(eleven.estimate(["hi"]), "This forecast: ~100 credits (~1 min)");
+  });
+
   // ---------------------------------------------------------- crash log
   test("worker errors say what failed, even when WASM throws a bare number", async () => {
     const wasm = toError(1076543210);

@@ -7,7 +7,7 @@ import { PROVIDERS, onModelUnloaded } from "./voices.js";
 import { createPlayer, cachedClip } from "./player.js";
 import * as nowPlaying from "./nowplaying.js";
 import { fetchLatestAfd, fetchGridForecast, fetchPoint } from "./nws.js";
-import { parseAfd, buildDialog, chunkDialog, dialMarks, defaultIgnore } from "./dialog.js";
+import { parseAfd, buildDialog, chunkDialog, dialMarks, defaultIgnore, pauseAtLineBreaks } from "./dialog.js";
 import { SECTIONS } from "./rules.data.js";
 import {
   loadSettings, saveSettings, resetSettings, readLocationParams, writeLocationParams,
@@ -344,6 +344,18 @@ function renderText() {
   els.processedText.textContent = processed;
   els.processedCount.textContent = processed.length.toLocaleString();
   renderChunks(chunkDialog(dialog, currentProvider().maxChars));
+  renderEstimates(dialog);
+}
+
+/** Voices that bill by text show what reading the processed text would cost, using the exact text they'd be sent. */
+function renderEstimates(dialog) {
+  for (const p of PROVIDERS) {
+    const panel = app.panels.get(p.id);
+    if (!p.estimate || !panel?.estimate) continue;
+    const texts = chunkDialog(dialog, p.maxChars).map((c) => pauseAtLineBreaks(c.text));
+    panel.estimate.hidden = texts.length === 0;
+    panel.estimate.textContent = texts.length ? p.estimate(texts) : "";
+  }
 }
 
 /** Debug view: the exact text pieces sent to the current voice. */
@@ -709,7 +721,7 @@ function buildVoicePanels() {
       form.append(field);
     }
     const panel = { status: document.createElement("p"), button: null, progress: null,
-      generation: null, generationLabel: null, selects };
+      generation: null, generationLabel: null, estimate: null, selects };
     if (p.prepare) {
       panel.button = Object.assign(document.createElement("button"), {
         type: "button", className: "panel-button", textContent: p.prepareLabel ?? "Prepare",
@@ -724,6 +736,10 @@ function buildVoicePanels() {
     panel.status.className = "panel-status";
     panel.status.setAttribute("aria-live", "polite");
     section.append(panel.status);
+    if (p.estimate) {
+      panel.estimate = Object.assign(document.createElement("p"), { className: "panel-status", hidden: true });
+      section.append(panel.estimate);
+    }
 
     app.panels.set(p.id, panel);
     els.settings.insertBefore(section, before);

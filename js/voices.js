@@ -31,6 +31,7 @@ import { createAudioClip, createSpeechClip } from "./player.js";
  *   onProgress?: (p: { fraction: number|null, text: string }) => void })
  *   => Promise<{ options?: Record<string, {value: string, label: string}[]> }|void>} [prepare]
  * @property {() => void} [unlock]                    runs inside the play click (6.3)
+ * @property {(texts: string[]) => string} [estimate] what reading these chunk texts would cost, for its panel
  * @property {(text: string, settings: object, ctx: { signal: AbortSignal,
  *   audio: typeof import("./audio.js") }) => Promise<import("./player.js").Clip>} createClip
  */
@@ -424,6 +425,12 @@ const elevenlabs = {
       ? `, ${Math.round((used / limit) * 100)}% of credits used (~${Math.round(minutesLeft).toLocaleString()} min left)`
       : "";
     return { ok: true, detail: `Connected${usage}` };
+  },
+  estimate(texts) {
+    const chars = texts.reduce((n, t) => n + t.length, 0);
+    const credits = Math.ceil((chars * ELEVENLABS_CREDITS_PER_CHAR) / 100) * 100; // rough, so rounded up to the next 100
+    const minutes = Math.max(1, Math.round(chars / SPOKEN_CHARS_PER_MINUTE));
+    return `This forecast: ~${credits.toLocaleString()} credits (~${minutes} min)`;
   },
   async createClip(text, s, { signal, audio }) {
     if (!s.apiKey) throw new Error("Enter an ElevenLabs API key in its settings panel first.");
